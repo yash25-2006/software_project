@@ -1,0 +1,925 @@
+/**
+ * pgAdmin Lite – Object Browser Tree
+ *
+ * Mirrors pgAdmin 4's Browser panel hierarchy:
+ *
+ *   Servers (root group)
+ *    └─ <Server name>  [connected / disconnected badge]
+ *          ├─ Databases
+ *          │    └─ <database>
+ *          │         └─ Schemas
+ *          │              └─ <schema>
+ *          │                   ├─ Tables
+ *          │                   ├─ Views
+ *          │                   ├─ Functions
+ *          │                   ├─ Procedures
+ *          │                   ├─ Triggers
+ *          │                   └─ Sequences
+ *          ├─ Login/Group Roles
+ *          └─ Tablespaces
+ *
+ * Right-click menus match pgAdmin 4 context menus.
+ */
+
+'use strict';
+
+const ObjectTree = (() => {
+  let _container = null;
+  let _expandedPaths = new Set();
+
+  // Track which server_id is currently "connected" in the Flask session
+  let _connectedServerId = null;
+
+  /* ── Persist expand state ────────────────────────────── */
+  const _STORAGE_KEY = 'pgadmin_lite_tree_expanded';
+  function _saveExpanded() {
+    try { localStorage.setItem(_STORAGE_KEY, JSON.stringify([..._expandedPaths])); } catch (_) {}
+  }
+  function _restoreExpanded() {
+    try {
+      const s = localStorage.getItem(_STORAGE_KEY);
+      if (s) _expandedPaths = new Set(JSON.parse(s));
+    } catch (_) {}
+  }
+
+  /* ── Init ────────────────────────────────────────────── */
+  function init(containerId = 'treeContainer') {
+    _container = document.getElementById(containerId);
+    if (!_container) return;
+    _restoreExpanded();
+    const btn = document.getElementById('refreshExplorerBtn');
+    if (btn) btn.addEventListener('click', load);
+  }
+
+  /* ── Load ────────────────────────────────────────────── */
+  async function load() {
+    if (!_container) return;
+    _container.innerHTML = '<div class="tree-loading"><i class="bi bi-hourglass-split spin"></i> Loading…</div>';
+
+    // Get registered servers
+    let servers = [];
+    try {
+      const s = await PG.apiGet('/api/servers');
+      if (s.status === 'ok') servers = s.servers || [];
+    } catch (_) {}
+
+    // Get current session connection (if any)
+    let sessionCfg = null;
+    try {
+      const st = await PG.apiGet('/api/status');
+      if (st.connected) sessionCfg = st;
+    } catch (_) {}
+
+    _container.innerHTML = '';
+
+    // ── Build "Servers" root group ──────────────────────
+    const serversRoot = _makeGroupNode('Servers', 'bi-server', 'tree-icon-server-group');
+
+    // Registered servers
+    const hasRegistered = servers.length > 0;
+    servers.forEach(sv => {
+      const isConn = sessionCfg && (sv.host === sessionCfg.host) &&
+                     (String(sv.port || 5432) === String(sessionCfg.port));
+      const svNode = _makeServerNode(sv, isConn ? sessionCfg : null);
+      serversRoot.childWrap.appendChild(svNode);
+    });
+
+    // If connected via the quick-connect form and no matching registered server
+    if (sessionCfg) {
+      const alreadyShown = servers.some(sv =>
+        sv.host === sessionCfg.host && String(sv.port || 5432) === String(sessionCfg.port));
+      if (!alreadyShown) {
+        const adHoc = { id: null, label: `${sessionCfg.host}:${sessionCfg.port}`, host: sessionCfg.host, port: sessionCfg.port, user: sessionCfg.user };
+        serversRoot.childWrap.appendChild(_makeServerNode(adHoc, sessionCfg));
+      }
+    }
+
+    // Empty state: show add-server hint inside the group
+    if (!hasRegistered && !sessionCfg) {
+      const hint = document.createElement('div');
+      hint.className = 'tree-empty-hint';
+      hint.innerHTML = `<i class="bi bi-info-circle"></i> No servers registered.<br>
+        <button class="btn btn-xs btn-primary" style="margin-top:6px" onclick="Servers.openModal()">
+          <i class="bi bi-plus-lg"></i> Register Server
+        </button>`;
+      serversRoot.childWrap.appendChild(hint);
+    }
+
+    _container.appendChild(serversRoot.el);
+
+    // Expand the Servers group by default
+    _expandNode(serversRoot.el);
+
+    // If there's a connected server, auto-expand its node
+    if (sessionCfg) {
+      const connNode = serversRoot.childWrap.querySelector('.tree-node[data-type="server"]');
+      if (connNode && !connNode._loaded) {
+        connNode.querySelector('.label-row')?.click();
+      }
+    }
+  }
+
+  /* ── Group Node (e.g. "Servers") ─────────────────────── */
+  function _makeGroupNode(name, iconClass, colorClass) {
+    const el = document.createElement('div');
+    el.className = 'tree-node tree-group';
+    el.dataset.type = 'group';
+    el.dataset.name = name;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex = 0;
+
+    const caret = _mkEl('i', `bi bi-chevron-right tree-caret`);
+    const icon  = _mkEl('i', `bi ${iconClass} tree-icon ${colorClass}`);
+    const span  = _mkEl('span', 'tree-label');
+    span.textContent = name;
+
+    label.append(caret, icon, span);
+
+    // Right-click: Create > Server
+    label.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'Create Server', icon: 'bi-plus-circle-fill', fn: () => Servers.openModal() },
+        { sep: true },
+        { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => load() },
+      ]);
+    });
+    label.addEventListener('click', () => _toggleExpanded(el));
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
+
+    const childWrap = document.createElement('div');
+    childWrap.className = 'children';
+
+    el.appendChild(label);
+    el.appendChild(childWrap);
+    return { el, childWrap };
+  }
+
+  /* ── Server Node ─────────────────────────────────────── */
+  function _makeServerNode(sv, sessionCfg) {
+    const el = document.createElement('div');
+    el.className = 'tree-node';
+    el.dataset.type      = 'server';
+    el.dataset.serverId  = sv.id || '';
+    el.dataset.name      = sv.label || `${sv.host}:${sv.port || 5432}`;
+    const connected = !!sessionCfg;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex = 0;
+
+    const caret   = _mkEl('i', 'bi bi-chevron-right tree-caret');
+    const icon    = _mkEl('i', `bi bi-hdd-network-fill tree-icon tree-icon-server`);
+    const nameEl  = _mkEl('span', 'tree-label');
+    nameEl.textContent = sv.label || `${sv.host}:${sv.port || 5432}`;
+
+    const badge = _mkEl('span', `sv-badge sv-badge--${connected ? 'connected' : 'disconnected'}`);
+    badge.textContent = connected ? '' : '';
+    badge.title = connected ? 'Connected' : 'Not connected';
+
+    label.append(caret, icon, nameEl, badge);
+    el.appendChild(label);
+
+    const childWrap = document.createElement('div');
+    childWrap.className = 'children';
+    el.appendChild(childWrap);
+
+    // Context menu
+    label.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      const isConn = el.classList.contains('sv-connected');
+      const items = [];
+      if (!isConn) {
+        items.push({ label: 'Connect Server', icon: 'bi-plug-fill', fn: () => _connectServer(sv, el, badge, childWrap) });
+      } else {
+        items.push({ label: 'Disconnect Server', icon: 'bi-plug', fn: () => _disconnectServer(el, badge, childWrap) });
+      }
+      items.push({ sep: true });
+      items.push({ label: 'Properties / Edit', icon: 'bi-pencil-fill', fn: () => { if (sv.id) Servers.openModal(Servers.get(sv.id) || sv); else Servers.openModal(sv); } });
+      items.push({ label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => { el._loaded = false; el.classList.remove('expanded'); _expandedPaths.delete(el.dataset.name); if (isConn) label.click(); } });
+      items.push({ sep: true });
+      items.push({ label: 'Create Database…', icon: 'bi-database-add', fn: () => _openCreateDbModal(sv) });
+      if (sv.id) {
+        items.push({ sep: true });
+        items.push({ label: 'Delete/Remove Server', icon: 'bi-trash-fill', fn: async () => {
+          if (!confirm(`Remove server "${sv.label || sv.host}"?`)) return;
+          await Servers.remove(sv.id); load();
+        }});
+      }
+      _showCtxMenu(e.pageX, e.pageY, items);
+    });
+
+    if (connected) {
+      el.classList.add('sv-connected');
+      badge.className = 'sv-badge sv-badge--connected';
+      badge.title = 'Connected';
+    }
+
+    // Click to expand / connect
+    label.addEventListener('click', async () => {
+      const isConn = el.classList.contains('sv-connected');
+      if (!isConn && !el._loaded) {
+        // Try to connect
+        await _connectServer(sv, el, badge, childWrap);
+        return;
+      }
+      _toggleLazy(el, childWrap, () => _loadServerChildren(sv, childWrap, sessionCfg));
+    });
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
+
+    // If already connected, load children lazily
+    if (connected) {
+      _toggleLazy(el, childWrap, () => _loadServerChildren(sv, childWrap, sessionCfg));
+    }
+
+    return el;
+  }
+
+  async function _connectServer(sv, el, badge, childWrap) {
+    // First, try server-side keyring (if registered server)
+    const label = el.querySelector('.label-row');
+    label.style.opacity = '0.6';
+    try {
+      const body = { host: sv.host, port: sv.port || 5432, dbname: sv.dbname || 'postgres', user: sv.user, sslmode: sv.sslmode };
+      if (sv.id) body.server_id = sv.id;
+      const res = await PG.apiPost('/api/connect', body);
+      label.style.opacity = '';
+      if (res.status === 'ok') {
+        el.classList.add('sv-connected');
+        badge.className = 'sv-badge sv-badge--connected';
+        badge.title = 'Connected';
+        PG.AppState.connected = true;
+        PG.AppState.host = sv.host; PG.AppState.port = sv.port;
+        const sd = document.getElementById('statusDb');
+        if (sd) sd.textContent = `${sv.dbname || 'postgres'}@${sv.host}:${sv.port || 5432}`;
+        Notify.success('Connected to ' + (sv.label || sv.host));
+        _toggleLazy(el, childWrap, () => _loadServerChildren(sv, childWrap, null));
+      } else {
+        // Password needed: open modal
+        Notify.warn(res.error || 'Password required');
+        if (typeof Servers !== 'undefined') Servers.openModal(sv.id ? Servers.get(sv.id) || sv : sv);
+      }
+    } catch (e) {
+      label.style.opacity = '';
+      Servers.openModal(sv.id ? Servers.get(sv.id) || sv : sv);
+    }
+  }
+
+  async function _disconnectServer(el, badge, childWrap) {
+    await PG.apiPost('/api/disconnect', {});
+    el.classList.remove('sv-connected', 'expanded');
+    badge.className = 'sv-badge sv-badge--disconnected';
+    badge.title = 'Not connected';
+    childWrap.innerHTML = '';
+    el._loaded = false;
+    PG.AppState.connected = false;
+    const sd = document.getElementById('statusDb');
+    if (sd) sd.textContent = 'Not connected';
+    Notify.info('Disconnected');
+  }
+
+  /* ── Server children: Databases / Roles / Tablespaces ── */
+  async function _loadServerChildren(sv, childWrap, sessionCfg) {
+    childWrap.innerHTML = '<div class="tree-loading-line"><i class="bi bi-hourglass-split spin"></i> Loading…</div>';
+
+    // Databases folder
+    const dbFolder = _makeLazyFolder('Databases', 'bi-folder2-open', 'tree-icon-folder',
+      async (wrap) => _loadDatabasesFolder(sv, wrap, sessionCfg));
+    childWrap.innerHTML = '';
+    childWrap.appendChild(dbFolder);
+
+    // Login/Group Roles folder (lazy)
+    childWrap.appendChild(_makeLazyFolder('Login/Group Roles', 'bi-people-fill', 'tree-icon-role',
+      async (wrap) => _loadRoles(wrap)));
+
+    // Tablespaces folder (lazy)
+    childWrap.appendChild(_makeLazyFolder('Tablespaces', 'bi-device-hdd', 'tree-icon-tablespace',
+      async (wrap) => _loadTablespaces(wrap)));
+  }
+
+  async function _loadDatabasesFolder(sv, wrap, sessionCfg) {
+    wrap.innerHTML = '<div class="tree-loading-line"><i class="bi bi-hourglass-split spin"></i></div>';
+    try {
+      let dbs = [];
+      if (sv.id) {
+        const r = await PG.apiGet(`/api/servers/${encodeURIComponent(sv.id)}/databases`);
+        dbs = r.status === 'ok' ? (r.databases || []) : [];
+        if (r.status !== 'ok' && r.error) {
+          // Try fallback to session connection
+          const r2 = await PG.apiGet('/api/server_databases');
+          dbs = r2.status === 'ok' ? (r2.databases || []) : [];
+        }
+      } else {
+        const r = await PG.apiGet('/api/server_databases');
+        dbs = r.status === 'ok' ? (r.databases || []) : [];
+      }
+      wrap.innerHTML = '';
+      if (!dbs.length) { wrap.innerHTML = '<div class="tree-loading-line" style="color:var(--text-muted)">No databases found</div>'; return; }
+      dbs.forEach(db => {
+        wrap.appendChild(_makeDatabaseNode(db, sv));
+      });
+
+      // Right-click on Databases folder: Create Database
+      const folderLabel = wrap.parentElement?.querySelector('.label-row');
+      if (folderLabel && !folderLabel._ctxWired) {
+        folderLabel._ctxWired = true;
+        folderLabel.addEventListener('contextmenu', e => {
+          e.preventDefault();
+          _showCtxMenu(e.pageX, e.pageY, [
+            { label: 'Create Database…', icon: 'bi-database-add', fn: () => _openCreateDbModal(sv) },
+            { sep: true },
+            { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => {
+              const folderEl = folderLabel.closest('.tree-node');
+              if (folderEl) { folderEl._loaded = false; folderEl.classList.remove('expanded'); folderLabel.click(); }
+            }},
+          ]);
+        });
+      }
+    } catch (e) {
+      wrap.innerHTML = `<div class="tree-hint error">${_esc(String(e))}</div>`;
+    }
+  }
+
+  async function _loadRoles(wrap) {
+    try {
+      const r = await PG.apiGet('/api/roles');
+      wrap.innerHTML = '';
+      if (r.status !== 'ok' || !r.roles?.length) {
+        wrap.innerHTML = '<div class="tree-loading-line" style="color:var(--text-muted)">—</div>'; return;
+      }
+      r.roles.forEach(role => {
+        wrap.appendChild(_leafNode(role.name, role.canLogin ? 'login-role' : 'group-role', null));
+      });
+    } catch (_) {
+      wrap.innerHTML = '<div class="tree-loading-line" style="color:var(--text-muted)">—</div>';
+    }
+  }
+
+  async function _loadTablespaces(wrap) {
+    try {
+      const r = await PG.apiGet('/api/tablespaces');
+      wrap.innerHTML = '';
+      if (r.status !== 'ok' || !r.tablespaces?.length) {
+        wrap.innerHTML = '<div class="tree-loading-line" style="color:var(--text-muted)">—</div>'; return;
+      }
+      r.tablespaces.forEach(ts => {
+        wrap.appendChild(_leafNode(ts.name || ts, 'tablespace', null));
+      });
+    } catch (_) {
+      wrap.innerHTML = '<div class="tree-loading-line" style="color:var(--text-muted)">—</div>';
+    }
+  }
+
+  /* ── Database Node ───────────────────────────────────── */
+  function _makeDatabaseNode(dbname, sv) {
+    const el = document.createElement('div');
+    el.className = 'tree-node';
+    el.dataset.type   = 'database';
+    el.dataset.name   = dbname;
+    el.dataset.dbname = dbname;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex  = 0;
+
+    const caret  = _mkEl('i', 'bi bi-chevron-right tree-caret');
+    const icon   = _mkEl('i', 'bi bi-database-fill tree-icon tree-icon-database');
+    const nameEl = _mkEl('span', 'tree-label');
+    nameEl.textContent = dbname;
+
+    label.append(caret, icon, nameEl);
+    el.appendChild(label);
+
+    const childWrap = document.createElement('div');
+    childWrap.className = 'children';
+    el.appendChild(childWrap);
+
+    // Context menu
+    label.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'Query Tool', icon: 'bi-terminal-fill', fn: () => {
+          if (typeof Panels !== 'undefined') Panels.switchSidebarPanel('connect');
+          document.getElementById('dbname') && (document.getElementById('dbname').value = dbname);
+          Notify.info(`Set active database to "${dbname}"`);
+        }},
+        { sep: true },
+        { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => { el._loaded = false; el.classList.remove('expanded'); label.click(); } },
+        { sep: true },
+        { label: 'Drop Database…', icon: 'bi-trash-fill', fn: () => _dropDatabase(dbname) },
+      ]);
+    });
+
+    label.addEventListener('click', () => _toggleLazy(el, childWrap, () => _loadDatabase(dbname, childWrap)));
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
+
+    return el;
+  }
+
+  async function _loadDatabase(dbname, childWrap) {
+    childWrap.innerHTML = '<div class="tree-loading-line"><i class="bi bi-hourglass-split spin"></i></div>';
+    try {
+      const r = await PG.apiGet('/api/db_tree', { dbname });
+      childWrap.innerHTML = '';
+      if (r.status !== 'ok') { childWrap.innerHTML = `<div class="tree-hint error">${_esc(r.error || 'Failed')}</div>`; return; }
+      (r.tree?.children || []).forEach(ch => {
+        ch._dbname = dbname;
+        childWrap.appendChild(_makeNodeFromItem(ch, dbname));
+      });
+    } catch (e) {
+      childWrap.innerHTML = `<div class="tree-hint error">${_esc(String(e))}</div>`;
+    }
+  }
+
+  function _makeLazyLeaf(item, dbname) {
+    const el = document.createElement('div');
+    el.className = 'tree-node';
+    el.dataset.type   = item.type;
+    el.dataset.name   = item.name;
+    el.dataset.dbname = dbname;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex  = 0;
+
+    const caret  = _mkEl('i', 'bi bi-chevron-right tree-caret');
+    const icon   = _mkEl('i', `bi ${_iconClass(item.type)} tree-icon ${_iconColorClass(item.type)}`);
+    const nameEl = _mkEl('span', 'tree-label');
+    nameEl.textContent = item.name;
+    label.append(caret, icon, nameEl);
+    el.appendChild(label);
+
+    const childWrap = document.createElement('div');
+    childWrap.className = 'children';
+    el.appendChild(childWrap);
+
+    label.addEventListener('contextmenu', e => { e.preventDefault(); _tableCtxMenu(e.pageX, e.pageY, item, dbname); });
+    label.addEventListener('click', () => {
+      if (item.type === 'table' || item.type === 'view') {
+        _onTableClick(item, dbname, el, childWrap);
+      } else {
+        _toggleLazy(el, childWrap, () => _loadTableColumns(item, dbname, childWrap));
+      }
+    });
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
+    return el;
+  }
+
+  async function _onTableClick(item, dbname, el, childWrap) {
+    // Activate node
+    document.querySelectorAll('.tree-node.active').forEach(n => n.classList.remove('active'));
+    el.classList.add('active');
+    PG.EventBus.emit('tree:select', item);
+
+    // Load rows into grid
+    const res = await PG.apiGet('/api/table_rows', { dbname, schema: item._schema || 'public', table: item.name, limit: 500 });
+    if (res.status === 'ok') {
+      DataGrid.render(res.rows, 'gridContainer');
+      if (typeof _showPanelView === 'function') _showPanelView('grid');
+      else { document.querySelectorAll('.result-view').forEach(v => v.classList.remove('active')); document.getElementById('gridContainer')?.classList.add('active'); }
+      Notify.info(`Loaded ${item.name}`);
+    }
+
+    // Lazy-expand column info
+    _toggleLazy(el, childWrap, () => _loadTableColumns(item, dbname, childWrap));
+  }
+
+  async function _loadTableColumns(item, dbname, childWrap) {
+    childWrap.innerHTML = '<div class="tree-loading-line"><i class="bi bi-hourglass-split spin"></i></div>';
+    try {
+      const r = await PG.apiGet('/api/table_children', { dbname, schema: item._schema || 'public', table: item.name });
+      childWrap.innerHTML = '';
+      if (r.status !== 'ok') { childWrap.innerHTML = `<div class="tree-hint error">${_esc(r.error || 'Error')}</div>`; return; }
+
+      // Columns
+      const colSec = _sectionHeader('Columns');
+      childWrap.appendChild(colSec);
+      (r.columns || []).forEach(col => {
+        childWrap.appendChild(_leafNode(
+          `${col.name}  ${col.type || ''}${col.nullable === 'NO' ? ' ✕' : ''}`,
+          'column', null));
+      });
+      // Indexes
+      if (r.indexes?.length) {
+        childWrap.appendChild(_sectionHeader(`Indexes (${r.indexes.length})`));
+        r.indexes.forEach(i => childWrap.appendChild(_leafNode(i.name, 'index', null)));
+      }
+      // Constraints
+      if (r.constraints?.length) {
+        childWrap.appendChild(_sectionHeader(`Constraints (${r.constraints.length})`));
+        r.constraints.forEach(c => childWrap.appendChild(_leafNode(c.name, 'constraint', null)));
+      }
+    } catch (e) {
+      childWrap.innerHTML = `<div class="tree-hint error">${_esc(String(e))}</div>`;
+    }
+  }
+
+  /* ── Generic node factory ────────────────────────────── */
+  function _makeNodeFromItem(item, dbname) {
+    item._dbname = item._dbname || dbname;
+    // Folders and schemas are always expandable, even when empty
+    if (item.type === 'folder' || item.type === 'schema') return _makeEagerFolder(item, dbname);
+    // Tables and views: lazy-expandable (loads columns on click)
+    if (item.type === 'table' || item.type === 'view') return _makeLazyLeaf(item, dbname);
+    // Functions, procedures: interactive leaf (shows DDL)
+    if (item.type === 'function' || item.type === 'procedure') return _makeFunctionLeaf(item, dbname);
+    // Triggers: interactive leaf (shows DDL)
+    if (item.type === 'trigger') return _makeTriggerLeaf(item, dbname);
+    // Fallback leaf
+    return _leafNode(item.name, item.type, item);
+  }
+
+  /* ── Category icon helpers ───────────────────────────── */
+  function _categoryIconClass(folderName) {
+    return ({
+      'Tables':      'bi-table',
+      'Views':       'bi-eye-fill',
+      'Functions':   'bi-braces',
+      'Procedures':  'bi-gear-wide-connected',
+      'Triggers':    'bi-lightning-fill',
+      'Sequences':   'bi-arrow-repeat',
+      'Extensions':  'bi-puzzle-fill',
+      'Schemas':     'bi-diagram-3-fill',
+      'Indexes':     'bi-sort-alpha-down',
+      'Constraints': 'bi-shield-check',
+    })[folderName] || 'bi-folder-fill';
+  }
+  function _categoryColorClass(folderName) {
+    return ({
+      'Tables':      'tree-icon-table',
+      'Views':       'tree-icon-view',
+      'Functions':   'tree-icon-function',
+      'Procedures':  'tree-icon-procedure',
+      'Triggers':    'tree-icon-trigger',
+      'Sequences':   'tree-icon-sequence',
+      'Extensions':  'tree-icon-extension',
+      'Schemas':     'tree-icon-schema',
+    })[folderName] || 'tree-icon-folder';
+  }
+
+  function _makeEagerFolder(item, dbname) {
+    const el = document.createElement('div');
+    el.className = 'tree-node';
+    el.dataset.type = item.type || 'folder';
+    el.dataset.name = item.name;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex  = 0;
+
+    const caret  = _mkEl('i', 'bi bi-chevron-right tree-caret');
+    // Use category-specific icon for named folders (Tables, Functions, etc.)
+    const ic = item.type === 'folder' ? _categoryIconClass(item.name) : _iconClass(item.type);
+    const cc = item.type === 'folder' ? _categoryColorClass(item.name) : _iconColorClass(item.type);
+    const icon   = _mkEl('i', `bi ${ic} tree-icon ${cc}`);
+    const nameEl = _mkEl('span', 'tree-label');
+    nameEl.textContent = item.name;
+    label.append(caret, icon, nameEl);
+    el.appendChild(label);
+
+    const childWrap = document.createElement('div');
+    childWrap.className = 'children';
+    const kids = Array.isArray(item.children) ? item.children : [];
+    kids.forEach(ch => {
+      ch._dbname  = dbname;
+      ch._schema  = item.type === 'schema' ? item.name : (item._schema || ch._schema);
+      childWrap.appendChild(_makeNodeFromItem(ch, dbname));
+    });
+    if (!kids.length) {
+      const empty = document.createElement('div');
+      empty.className = 'tree-loading-line';
+      empty.style.color = 'var(--text-muted)';
+      empty.textContent = '(empty)';
+      childWrap.appendChild(empty);
+    }
+    el.appendChild(childWrap);
+
+    label.addEventListener('click', () => { _toggleExpanded(el); _saveExpanded(); });
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
+
+    if (_expandedPaths.has(el.dataset.name)) el.classList.add('expanded');
+    return el;
+  }
+
+  /* ── Function / Procedure leaf (click → show DDL) ────── */
+  function _makeFunctionLeaf(item, dbname) {
+    const el = document.createElement('div');
+    el.className = 'tree-node tree-leaf';
+    el.dataset.type  = item.type;
+    el.dataset.name  = item.name;
+    el.dataset.dbname = dbname;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex  = 0;
+    label.style.cursor = 'pointer';
+
+    const caret  = _mkEl('i', 'bi bi-chevron-right tree-caret');
+    caret.style.visibility = 'hidden';
+    const icon   = _mkEl('i', `bi ${_iconClass(item.type)} tree-icon ${_iconColorClass(item.type)}`);
+    const nameEl = _mkEl('span', 'tree-label');
+    nameEl.textContent = item.name;
+    label.append(caret, icon, nameEl);
+    el.appendChild(label);
+
+    const schema = item._schema || 'public';
+    const baseName = item.name.replace(/\(.*\)$/, '');
+
+    label.addEventListener('click', async () => {
+      document.querySelectorAll('.tree-node.active').forEach(n => n.classList.remove('active'));
+      el.classList.add('active');
+      try {
+        const r = await PG.apiGet('/api/function_def', { dbname, schema, function: baseName });
+        const ddl = r.definition || r.def || '';
+        if (r.status === 'ok' && ddl) {
+          if (typeof window.openWorkspaceDocument === 'function')
+            window.openWorkspaceDocument({ id: `fn:${schema}.${item.name}`, title: `${item.name}.sql`, content: ddl, language: 'sql', readOnly: true, iconClass: 'bi-braces' });
+        } else {
+          Notify.error(r.error || 'No definition found');
+        }
+      } catch (e) { Notify.error(String(e)); }
+    });
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
+    label.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'View Definition', icon: 'bi-braces', fn: () => label.click() },
+        { sep: true },
+        { label: `Drop ${item.type}…`, icon: 'bi-trash-fill', fn: async () => {
+          if (!confirm(`Drop ${item.type} "${schema}"."${item.name}"?`)) return;
+          const r = await PG.apiPost('/api/run_sql', { sql: `DROP ${item.type.toUpperCase()} IF EXISTS "${schema}"."${baseName}" CASCADE`, dbname });
+          if (r.status === 'ok') { Notify.success(`Dropped ${item.name}`); load(); }
+          else Notify.error(r.error || 'Failed');
+        }},
+      ]);
+    });
+    return el;
+  }
+
+  /* ── Trigger leaf (click → show DDL) ────────────────── */
+  function _makeTriggerLeaf(item, dbname) {
+    const el = document.createElement('div');
+    el.className = 'tree-node tree-leaf';
+    el.dataset.type  = 'trigger';
+    el.dataset.name  = item.name;
+    el.dataset.dbname = dbname;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex  = 0;
+    label.style.cursor = 'pointer';
+
+    const caret  = _mkEl('i', 'bi bi-chevron-right tree-caret');
+    caret.style.visibility = 'hidden';
+    const icon   = _mkEl('i', `bi bi-lightning-fill tree-icon tree-icon-trigger`);
+    const nameEl = _mkEl('span', 'tree-label');
+    nameEl.textContent = item.name;
+    label.append(caret, icon, nameEl);
+    el.appendChild(label);
+
+    const schema = item._schema || 'public';
+
+    label.addEventListener('click', async () => {
+      document.querySelectorAll('.tree-node.active').forEach(n => n.classList.remove('active'));
+      el.classList.add('active');
+      try {
+        const r = await PG.apiGet('/api/trigger_def', { dbname, schema, name: item.name });
+        const ddl = r.def || r.definition || '';
+        if (r.status === 'ok' && ddl) {
+          if (typeof window.openWorkspaceDocument === 'function')
+            window.openWorkspaceDocument({ id: `trig:${schema}.${item.name}`, title: `${item.name}.sql`, content: ddl, language: 'sql', readOnly: true, iconClass: 'bi-lightning-fill' });
+        } else {
+          Notify.error(r.error || 'No definition found');
+        }
+      } catch (e) { Notify.error(String(e)); }
+    });
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
+    return el;
+  }
+
+  /* ── Lazy folder helper ──────────────────────────────── */
+  function _makeLazyFolder(name, iconClass, colorClass, loader) {
+    const el = document.createElement('div');
+    el.className = 'tree-node';
+    el.dataset.type = 'folder';
+    el.dataset.name = name;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex  = 0;
+
+    const caret  = _mkEl('i', 'bi bi-chevron-right tree-caret');
+    const icon   = _mkEl('i', `bi ${iconClass} tree-icon ${colorClass}`);
+    const nameEl = _mkEl('span', 'tree-label');
+    nameEl.textContent = name;
+    label.append(caret, icon, nameEl);
+    el.appendChild(label);
+
+    const childWrap = document.createElement('div');
+    childWrap.className = 'children';
+    el.appendChild(childWrap);
+
+    label.addEventListener('click', () => _toggleLazy(el, childWrap, loader));
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
+    return el;
+  }
+
+  /* ── Tree state helpers ──────────────────────────────── */
+  function _toggleExpanded(el) {
+    const exp = el.classList.toggle('expanded');
+    if (exp) _expandedPaths.add(el.dataset.name);
+    else     _expandedPaths.delete(el.dataset.name);
+    _saveExpanded();
+  }
+
+  function _expandNode(el) {
+    el.classList.add('expanded');
+    if (el.dataset.name) _expandedPaths.add(el.dataset.name);
+  }
+
+  function _toggleLazy(el, childWrap, loader) {
+    const nowExp = el.classList.toggle('expanded');
+    if (nowExp) _expandedPaths.add(el.dataset.name);
+    else        _expandedPaths.delete(el.dataset.name);
+    _saveExpanded();
+
+    if (nowExp && !el._loaded) {
+      el._loaded = true;
+      loader(childWrap);
+    }
+  }
+
+  /* ── Context menu ────────────────────────────────────── */
+  function _showCtxMenu(x, y, items) {
+    const menu = document.getElementById('ctxMenu');
+    if (!menu) return;
+    menu.innerHTML = '';
+    menu.style.display = 'block';
+    menu.style.left = x + 'px';
+    menu.style.top  = y + 'px';
+
+    items.forEach(item => {
+      if (item.sep) {
+        const sep = document.createElement('div');
+        sep.className = 'ctx-sep';
+        menu.appendChild(sep);
+        return;
+      }
+      const btn = document.createElement('button');
+      btn.innerHTML = `<i class="bi ${item.icon}"></i> ${item.label}`;
+      btn.addEventListener('click', () => { _hideCtxMenu(); item.fn(); });
+      menu.appendChild(btn);
+    });
+
+    document.addEventListener('click', _hideCtxMenu, { once: true });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') _hideCtxMenu(); }, { once: true });
+  }
+
+  function _hideCtxMenu() {
+    const menu = document.getElementById('ctxMenu');
+    if (menu) menu.style.display = 'none';
+  }
+
+  function _tableCtxMenu(x, y, item, dbname) {
+    const schema = item._schema || 'public';
+    _showCtxMenu(x, y, [
+      { label: 'View/Edit Rows', icon: 'bi-table', fn: () => _onTableClick(item, dbname, document.querySelector(`.tree-node[data-name="${item.name}"][data-type="${item.type}"]`) || {}, document.createElement('div')) },
+      { label: 'View DDL', icon: 'bi-code-square', fn: async () => {
+        const r = await PG.apiGet('/api/table_def', { dbname, schema, table: item.name });
+        if (r.status === 'ok' && typeof openWorkspaceDocument === 'function')
+          openWorkspaceDocument({ id: `ddl:${schema}.${item.name}`, title: `${item.name}.sql`, content: r.ddl || '', language: 'sql', readOnly: true, iconClass: 'bi-code-square' });
+      }},
+      { sep: true },
+      { label: 'SELECT 100 rows', icon: 'bi-play-fill', fn: () => {
+        if (window.editor) window.editor.setValue(`SELECT * FROM "${schema}"."${item.name}" LIMIT 100;\n`);
+      }},
+      { sep: true },
+      { label: `Drop ${item.type}…`, icon: 'bi-trash-fill', fn: async () => {
+        if (!confirm(`Drop ${item.type} "${schema}"."${item.name}"?`)) return;
+        const r = await PG.apiPost('/api/run_sql', { sql: `DROP ${item.type === 'view' ? 'VIEW' : 'TABLE'} "${schema}"."${item.name}" CASCADE`, dbname });
+        if (r.status === 'ok') { Notify.success(`Dropped ${item.name}`); load(); }
+        else Notify.error(r.error || 'Failed');
+      }},
+    ]);
+  }
+
+  /* ── Create Database modal ───────────────────────────── */
+  function _openCreateDbModal(sv) {
+    const modal = document.getElementById('createDbModal');
+    if (!modal) return;
+    document.getElementById('newDbName').value  = '';
+    document.getElementById('newDbOwner').value = '';
+    document.getElementById('createDbStatus').textContent = '';
+
+    modal.hidden = false;
+    modal.classList.add('open');
+
+    document.getElementById('createDbCancelBtn').onclick = () => { modal.hidden = true; modal.classList.remove('open'); };
+    document.getElementById('createDbBtn').onclick = async () => {
+      const dbname = document.getElementById('newDbName').value.trim();
+      if (!dbname) { document.getElementById('createDbStatus').textContent = 'Database name is required.'; return; }
+      const btn = document.getElementById('createDbBtn');
+      btn.disabled = true;
+      try {
+        const r = await PG.apiPost('/api/create_database', { dbname, owner: document.getElementById('newDbOwner').value.trim(), server_id: sv?.id || null });
+        if (r.status === 'ok') {
+          Notify.success(`Database "${dbname}" created`);
+          modal.hidden = true; modal.classList.remove('open');
+          // Reload tree
+          load();
+        } else {
+          document.getElementById('createDbStatus').textContent = r.error || 'Failed';
+        }
+      } catch (e) { document.getElementById('createDbStatus').textContent = String(e); }
+      btn.disabled = false;
+    };
+    modal.onclick = e => { if (e.target === modal) { modal.hidden = true; modal.classList.remove('open'); } };
+  }
+
+  async function _dropDatabase(dbname) {
+    if (!confirm(`Drop database "${dbname}"? This CANNOT be undone.`)) return;
+    const r = await PG.apiPost('/api/drop_database', { dbname });
+    if (r.status === 'ok') { Notify.success(`Dropped "${dbname}"`); load(); }
+    else Notify.error(r.error || 'Failed');
+  }
+
+  /* ── Leaf / section helpers ──────────────────────────── */
+  function _leafNode(name, type, item) {
+    const el = document.createElement('div');
+    el.className = 'tree-node tree-leaf';
+    el.dataset.type = type;
+    el.dataset.name = name;
+    el.innerHTML = `<div class="label-row" tabindex="0">
+      <i class="bi bi-chevron-right tree-caret" style="visibility:hidden"></i>
+      <i class="bi ${_iconClass(type)} tree-icon ${_iconColorClass(type)}"></i>
+      <span class="tree-label">${_esc(name)}</span>
+    </div>`;
+    return el;
+  }
+
+  function _sectionHeader(text) {
+    const el = document.createElement('div');
+    el.className = 'tree-section-hdr';
+    el.textContent = text;
+    return el;
+  }
+
+  /* ── Icon helpers ────────────────────────────────────── */
+  function _iconClass(type) {
+    return ({
+      server:        'bi-hdd-network-fill',
+      database:      'bi-database-fill',
+      schema:        'bi-diagram-3-fill',
+      folder:        'bi-folder-fill',
+      table:         'bi-table',
+      view:          'bi-eye-fill',
+      function:      'bi-braces',
+      procedure:     'bi-gear-wide-connected',
+      trigger:       'bi-lightning-fill',
+      sequence:      'bi-arrow-repeat',
+      extension:     'bi-puzzle-fill',
+      column:        'bi-layout-three-columns',
+      index:         'bi-sort-alpha-down',
+      constraint:    'bi-shield-check',
+      'login-role':  'bi-person-fill',
+      'group-role':  'bi-people-fill',
+      tablespace:    'bi-device-hdd',
+    })[type] || 'bi-circle-fill';
+  }
+
+  function _iconColorClass(type) {
+    return ({
+      server:        'tree-icon-server',
+      database:      'tree-icon-database',
+      schema:        'tree-icon-schema',
+      folder:        'tree-icon-folder',
+      table:         'tree-icon-table',
+      view:          'tree-icon-view',
+      function:      'tree-icon-function',
+      procedure:     'tree-icon-function',
+      trigger:       'tree-icon-trigger',
+      sequence:      'tree-icon-sequence',
+      extension:     'tree-icon-extension',
+      column:        'tree-icon-column',
+      'login-role':  'tree-icon-role',
+      'group-role':  'tree-icon-role',
+      tablespace:    'tree-icon-tablespace',
+    })[type] || '';
+  }
+
+  function _mkEl(tag, className) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    return el;
+  }
+
+  function _esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  return { init, load };
+})();
+
+// End of tree.js

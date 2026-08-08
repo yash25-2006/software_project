@@ -1,0 +1,20 @@
+# pgadmin-lite runtime dependencies
+# Requires Python 3.11+
+Flask>=2.0
+pg8000>=1.29
+python-dotenv>=1.0
+
+# System tray & native window (desktop app wrapper)
+pystray>=0.19
+Pillow>=10.0
+pywebview>=4.0
+pythonnet>=3.0
+
+# Optional: GitHub Copilot Python SDK (required for Copilot integration)
+# Install from the SDK archive or a local checkout. See README for details.
+github-copilot-sdk @ https://github.com/github/copilot-sdk/archive/refs/heads/main.zip#subdirectory=python
+
+keyring
+
+# ── Build-only (not needed at runtime) ────────────────────────────────────
+# pyinstaller>=6.0   <- install manually when building: pip install pyinstaller

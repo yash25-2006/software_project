@@ -1,0 +1,11 @@
+[
+  {
+    "label": "localhost:5432",
+    "host": "localhost",
+    "port": 5432,
+    "dbname": "postgres",
+    "user": "postgres",
+    "sslmode": "prefer",
+    "id": "ae2c22df-85a2-4f16-8aa6-b24607e33b46"
+  }
+]

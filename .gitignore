@@ -1,0 +1,11 @@
+/.venv
+__pycache__/
+*.pyc
+instance/
+.copilot_token_cache.json
+connections.json
+# Build artefacts
+/build/
+/dist/
+/logs/
+*.spec.bak

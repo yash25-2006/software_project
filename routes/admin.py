@@ -44,15 +44,25 @@ def api_roles():
         return err
     sql = """
     SELECT
-        rolname,
-        rolsuper,
-        rolinherit,
-        rolcreaterole,
-        rolcreatedb,
-        rolcanlogin,
-        rolreplication,
-        rolbypassrls,
-        pg_catalog.shobj_description(oid, 'pg_authid') AS description
+        rolname                                                        AS rolname,
+        rolname                                                        AS name,
+        CASE WHEN rolcanlogin THEN 'Login Role' ELSE 'Group Role' END AS type,
+        rolcanlogin                                                    AS rolcanlogin,
+        rolcanlogin                                                    AS "canLogin",
+        rolsuper                                                       AS rolsuper,
+        rolsuper                                                       AS superuser,
+        rolinherit                                                     AS rolinherit,
+        rolcreaterole                                                  AS rolcreaterole,
+        rolcreaterole                                                  AS "createRole",
+        rolcreatedb                                                    AS rolcreatedb,
+        rolcreatedb                                                    AS "createDb",
+        rolreplication                                                 AS rolreplication,
+        rolreplication                                                 AS replication,
+        rolbypassrls                                                   AS rolbypassrls,
+        rolbypassrls                                                   AS "bypassRls",
+        rolconnlimit                                                   AS "connLimit",
+        COALESCE(rolvaliduntil::text, 'infinity')                      AS "validUntil",
+        COALESCE(pg_catalog.shobj_description(oid, 'pg_authid'), '')   AS description
     FROM pg_catalog.pg_roles
     ORDER BY rolname
     """
@@ -60,6 +70,7 @@ def api_roles():
     if not ok:
         return jsonify({'status': 'error', 'error': res}), 400
     return jsonify({'status': 'ok', 'roles': res['rows']})
+
 
 
 @admin_bp.route('/api/active_queries')

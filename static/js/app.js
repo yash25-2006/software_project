@@ -277,6 +277,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   startClock();
   Panels.initActivityBar();
   Panels.initSidebarResize();
+  Panels.initExplorerCloseReopen();
   Panels.initBottomPanelResize();
   Panels.initAssistantResize();
   Panels.initResultTabs();

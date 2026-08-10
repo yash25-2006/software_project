@@ -136,6 +136,7 @@
         <div class="panel-actions">
           <button id="connectStatusBadge" class="icon-btn" title="Connection info" style="font-size:10px;opacity:.7;cursor:default"></button>
           <button id="refreshExplorerBtn" class="icon-btn" title="Refresh Tree (Ctrl+Shift+R)"><i data-lucide="refresh-cw"></i></button>
+          <button id="closeExplorerBtn" class="icon-btn explorer-close-btn" title="Close Object Explorer">×</button>
         </div>
       </div>
       <div class="explorer-toolbar">
@@ -204,6 +205,10 @@
   </aside>
 
   <div id="resizeHandle" class="resize-handle" title="Drag to resize sidebar"></div>
+  <button id="reopenExplorerTab" class="explorer-reopen-tab" title="Open Object Explorer" hidden>
+    <i data-lucide="panels-top-left"></i>
+  </button>
+
 
   <!-- ── Main Workspace ───────────────────────────────────── -->
   <main id="workspace" class="workspace">

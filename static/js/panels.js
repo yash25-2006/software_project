@@ -204,7 +204,68 @@ const Panels = (() => {
       sidebar.style.width = `${w}px`;
       document.documentElement.style.setProperty('--sidebar-w', `${w}px`);
     });
-    document.addEventListener('mouseup', () => { dragging = false; handle.classList.remove('dragging'); });
+    document.addEventListener('mouseup', () => {
+      if (dragging) {
+        dragging = false;
+        handle.classList.remove('dragging');
+        // Persist the resized width so reopen restores it
+        try { localStorage.setItem('explorerWidth', sidebar.style.width); } catch (_) {}
+      }
+    });
+  }
+
+  /* ── Explorer close / reopen ─────────────────────────────── */
+  function initExplorerCloseReopen() {
+    const closeBtn   = document.getElementById('closeExplorerBtn');
+    const reopenTab  = document.getElementById('reopenExplorerTab');
+    const sidebar    = document.getElementById('sidebar');
+    const handle     = document.getElementById('resizeHandle');
+    if (!closeBtn || !reopenTab || !sidebar) return;
+
+    function closeSidebar() {
+      // Remember current width before closing
+      const w = sidebar.getBoundingClientRect().width;
+      if (w > 0) {
+        try { localStorage.setItem('explorerWidth', `${w}px`); } catch (_) {}
+      }
+      sidebar.classList.add('sidebar--closed');
+      if (handle) handle.classList.add('handle--hidden');
+      reopenTab.hidden = false;
+      // Trigger Monaco relayout
+      setTimeout(() => window.editor?.layout?.(), 50);
+      try { localStorage.setItem('explorerClosed', '1'); } catch (_) {}
+    }
+
+    function openSidebar() {
+      // Restore previous width
+      let w;
+      try { w = localStorage.getItem('explorerWidth'); } catch (_) {}
+      sidebar.classList.remove('sidebar--closed');
+      if (w) {
+        sidebar.style.width = w;
+        document.documentElement.style.setProperty('--sidebar-w', w);
+      }
+      if (handle) handle.classList.remove('handle--hidden');
+      reopenTab.hidden = true;
+      // Trigger Monaco relayout
+      setTimeout(() => window.editor?.layout?.(), 50);
+      try { localStorage.setItem('explorerClosed', '0'); } catch (_) {}
+    }
+
+    closeBtn.addEventListener('click', closeSidebar);
+    reopenTab.addEventListener('click', openSidebar);
+
+    // Restore state on page load
+    try {
+      if (localStorage.getItem('explorerClosed') === '1') {
+        closeSidebar();
+      }
+    } catch (_) {}
+
+    // Lucide icon in the reopen tab
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons({ nodes: [reopenTab] });
+    }
   }
 
   /* ── Bottom result panel resize ─────────────────────────── */
@@ -416,6 +477,7 @@ const Panels = (() => {
   return {
     initActivityBar, initSidebarResize, initBottomPanelResize,
     initAssistantResize, initResultTabs, initTabs,
+    initExplorerCloseReopen,
     setWorkspacePage, switchSidebarPanel, toggleAssistantPanel,
     openWorkspaceDocument, activateWorkspaceDocument, closeWorkspaceDocument,
   };

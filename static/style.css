@@ -344,6 +344,7 @@ html, body {
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel);
   flex-shrink: 0;
+  gap: 8px;
 }
 .panel-title {
   font-size: 11px;
@@ -351,12 +352,74 @@ html, body {
   letter-spacing: 0.08em;
   color: var(--text-secondary);
   text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .panel-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
 }
+#connectStatusBadge {
+  width: auto;
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 2px;
+}
+
+/* Explorer close (×) button */
+.explorer-close-btn {
+  font-size: 16px;
+  line-height: 1;
+  opacity: 0.5;
+  flex-shrink: 0;
+}
+.explorer-close-btn:hover {
+  opacity: 1;
+}
+
+/* Reopen tab — thin vertical strip shown when Explorer is closed */
+.explorer-reopen-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  background: var(--bg-panel);
+  border: none;
+  border-right: 1px solid var(--border);
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 8px 0;
+  flex-shrink: 0;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.explorer-reopen-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.explorer-reopen-tab[hidden] {
+  display: none !important;
+}
+.explorer-reopen-tab svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Sidebar closed state */
+#sidebar.sidebar--closed {
+  width: 0 !important;
+  min-width: 0 !important;
+  border-right: none;
+  overflow: hidden;
+}
+#resizeHandle.handle--hidden {
+  display: none !important;
+}
+
 
 .panel-section-header {
   padding: 10px 14px 6px;

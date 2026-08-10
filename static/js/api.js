@@ -35,27 +35,36 @@ const EventBus = (() => {
 })();
 
 /* ── HTTP helpers ────────────────────────────────────── */
+async function _safeParseJson(res) {
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    const text = await res.text();
+    return { status: 'error', error: `Server returned non-JSON response (${res.status}): ${text.slice(0, 100)}` };
+  }
+  return res.json();
+}
+
 async function apiPost(url, data) {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return res.json();
+  return _safeParseJson(res);
 }
 
 async function apiGet(url, params = {}) {
   const qs = new URLSearchParams(params);
   const full = qs.toString() ? `${url}?${qs}` : url;
   const res = await fetch(full);
-  return res.json();
+  return _safeParseJson(res);
 }
 
 async function apiDelete(url, params = {}) {
   const qs = new URLSearchParams(params);
   const full = qs.toString() ? `${url}?${qs}` : url;
   const res = await fetch(full, { method: 'DELETE' });
-  return res.json();
+  return _safeParseJson(res);
 }
 
 /* ── DOM convenience ─────────────────────────────────── */

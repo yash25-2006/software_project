@@ -12,6 +12,7 @@ def index():
 
 
 @core_bp.route('/connect', methods=['POST'])
+@core_bp.route('/api/connect', methods=['POST'])
 def connect():
     payload = request.json or {}
     set_db_config(
@@ -53,6 +54,7 @@ def api_status():
 
 
 @core_bp.route('/disconnect', methods=['POST'])
+@core_bp.route('/api/disconnect', methods=['POST'])
 def disconnect():
     try:
         clear_db_config()

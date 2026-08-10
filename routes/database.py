@@ -144,11 +144,25 @@ def api_server_databases():
 
 @database_bp.route('/api/db_tree')
 def api_db_tree():
-    """Return schemas and objects for a specific database (lazy-loaded per database)."""
+    """Return complete pgAdmin-style hierarchy of catalogs, schemas, and database objects."""
     dbname = request.args.get('dbname')
     if not dbname:
         return jsonify({'status': 'error', 'error': 'missing dbname'}), 400
     try:
+        children = []
+
+        # 1. Catalogs (ANSI & PostgreSQL)
+        catalogs_node = {
+            'name': 'Catalogs',
+            'type': 'folder',
+            'children': [
+                {'name': 'ANSI', 'type': 'folder', 'children': [{'name': 'information_schema', 'type': 'schema', 'children': []}]},
+                {'name': 'PostgreSQL', 'type': 'folder', 'children': [{'name': 'pg_catalog', 'type': 'schema', 'children': []}]},
+            ]
+        }
+        children.append(catalogs_node)
+
+        # 2. Schemas
         sql_schemas = """
         SELECT nspname FROM pg_namespace
         WHERE nspname NOT IN ('pg_catalog','information_schema')
@@ -156,104 +170,125 @@ def api_db_tree():
         ORDER BY nspname
         """
         ok, res = run_sql_db(sql_schemas, dbname)
-        if not ok:
-            return jsonify({'status': 'error', 'error': res}), 400
-
         schema_nodes = []
-        for row in res['rows']:
-            schema = row.get('nspname') or list(row.values())[0]
-            schema_node = {'name': schema, 'type': 'schema', 'children': []}
+        if ok and res.get('rows'):
+            for row in res['rows']:
+                schema = row.get('nspname') or list(row.values())[0]
+                escaped_schema = "'" + esc(schema) + "'"
+                schema_node = {'name': schema, 'type': 'schema', 'children': []}
 
-            sql_tbl = """
-            SELECT table_name FROM information_schema.tables
-            WHERE table_schema = %s AND table_type='BASE TABLE'
-            ORDER BY table_name
-            """
-            ok_tables, tables_result = run_sql_db(sql_tbl.replace('%s', "'" + schema.replace("'", "''") + "'"), dbname)
-            tables = [table['table_name'] for table in tables_result['rows']] if ok_tables else []
-            schema_node['children'].append(
-                {'name': 'Tables', 'type': 'folder', 'children': [{'name': table, 'type': 'table', 'children': None} for table in tables]}
-            )
+                # Tables
+                sql_tbl = f"SELECT table_name FROM information_schema.tables WHERE table_schema = {escaped_schema} AND table_type='BASE TABLE' ORDER BY table_name"
+                ok_t, res_t = run_sql_db(sql_tbl, dbname)
+                tables = [r['table_name'] for r in res_t['rows']] if ok_t and res_t.get('rows') else []
+                schema_node['children'].append({'name': 'Tables', 'type': 'folder', 'children': [{'name': t, 'type': 'table', 'children': None} for t in tables]})
 
-            sql_views = """
-            SELECT table_name FROM information_schema.views
-            WHERE table_schema = %s
-            ORDER BY table_name
-            """
-            ok_views, view_result = run_sql_db(sql_views.replace('%s', "'" + schema.replace("'", "''") + "'"), dbname)
-            views = [view['table_name'] for view in view_result['rows']] if ok_views else []
-            schema_node['children'].append(
-                {'name': 'Views', 'type': 'folder', 'children': [{'name': view, 'type': 'view', 'children': None} for view in views]}
-            )
+                # Foreign Tables
+                sql_ft = f"SELECT table_name FROM information_schema.tables WHERE table_schema = {escaped_schema} AND table_type='FOREIGN' ORDER BY table_name"
+                ok_ft, res_ft = run_sql_db(sql_ft, dbname)
+                ftables = [r['table_name'] for r in res_ft['rows']] if ok_ft and res_ft.get('rows') else []
+                if ftables:
+                    schema_node['children'].append({'name': 'Foreign Tables', 'type': 'folder', 'children': [{'name': ft, 'type': 'table'} for ft in ftables]})
 
-            sql_proc = """
-            SELECT p.proname, p.prokind FROM pg_proc p
-            JOIN pg_namespace n ON p.pronamespace = n.oid
-            WHERE n.nspname = %s
-            ORDER BY p.proname
-            """
-            ok_procs, proc_result = run_sql_db(sql_proc.replace('%s', "'" + schema.replace("'", "''") + "'"), dbname)
-            functions = []
-            procedures = []
-            if ok_procs:
-                for proc in proc_result['rows']:
-                    name = proc.get('proname') or list(proc.values())[0]
-                    kind = proc.get('prokind') if 'prokind' in proc else None
-                    if kind == 'p':
-                        procedures.append(name)
-                    else:
-                        functions.append(name)
-            schema_node['children'].append(
-                {'name': 'Functions', 'type': 'folder', 'children': [{'name': func, 'type': 'function', 'children': []} for func in functions]}
-            )
-            schema_node['children'].append(
-                {'name': 'Procedures', 'type': 'folder', 'children': [{'name': proc, 'type': 'procedure', 'children': []} for proc in procedures]}
-            )
+                # Views
+                sql_v = f"SELECT table_name FROM information_schema.views WHERE table_schema = {escaped_schema} ORDER BY table_name"
+                ok_v, res_v = run_sql_db(sql_v, dbname)
+                views = [r['table_name'] for r in res_v['rows']] if ok_v and res_v.get('rows') else []
+                schema_node['children'].append({'name': 'Views', 'type': 'folder', 'children': [{'name': v, 'type': 'view'} for v in views]})
 
-            sql_trig = """
-            SELECT trigger_name, event_object_table FROM information_schema.triggers
-            WHERE trigger_schema = %s
-            ORDER BY trigger_name
-            """
-            ok_triggers, trigger_result = run_sql_db(sql_trig.replace('%s', "'" + schema.replace("'", "''") + "'"), dbname)
-            triggers = []
-            if ok_triggers:
-                for trigger in trigger_result['rows']:
-                    triggers.append(trigger.get('trigger_name') or list(trigger.values())[0])
-            schema_node['children'].append(
-                {'name': 'Triggers', 'type': 'folder', 'children': [{'name': trigger, 'type': 'trigger', 'children': []} for trigger in triggers]}
-            )
+                # Materialized Views
+                sql_mv = f"SELECT matviewname FROM pg_matviews WHERE schemaname = {escaped_schema} ORDER BY matviewname"
+                ok_mv, res_mv = run_sql_db(sql_mv, dbname)
+                mviews = [r['matviewname'] for r in res_mv['rows']] if ok_mv and res_mv.get('rows') else []
+                if mviews:
+                    schema_node['children'].append({'name': 'Materialized Views', 'type': 'folder', 'children': [{'name': mv, 'type': 'view'} for mv in mviews]})
 
-            schema_nodes.append(schema_node)
+                # Sequences
+                sql_seq = f"SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = {escaped_schema} ORDER BY sequence_name"
+                ok_seq, res_seq = run_sql_db(sql_seq, dbname)
+                seqs = [r['sequence_name'] for r in res_seq['rows']] if ok_seq and res_seq.get('rows') else []
+                schema_node['children'].append({'name': 'Sequences', 'type': 'folder', 'children': [{'name': s, 'type': 'sequence'} for s in seqs]})
 
-        children = [{'name': 'Schemas', 'type': 'folder', 'children': schema_nodes}]
+                # Functions & Procedures (including function overloading signatures)
+                sql_proc = f"SELECT p.oid, p.proname, p.prokind, pg_get_function_identity_arguments(p.oid) as args FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = {escaped_schema} ORDER BY p.proname, p.oid"
+                ok_p, res_p = run_sql_db(sql_proc, dbname)
+                fns, procs = [], []
+                if ok_p and res_p.get('rows'):
+                    for pr in res_p['rows']:
+                        nm = pr.get('proname') or list(pr.values())[0]
+                        kd = pr.get('prokind') if 'prokind' in pr else None
+                        oid = pr.get('oid')
+                        args = pr.get('args') or ''
+                        disp = f"{nm}({args})"
+                        obj = {'name': disp, 'type': 'procedure' if kd == 'p' else 'function', '_oid': oid, '_base': nm, '_args': args, '_schema': schema}
+                        if kd == 'p': procs.append(obj)
+                        else: fns.append(obj)
+                schema_node['children'].append({'name': 'Functions', 'type': 'folder', 'children': fns})
+                schema_node['children'].append({'name': 'Procedures', 'type': 'folder', 'children': procs})
 
-        sql_ext = """
-        SELECT extname FROM pg_extension ORDER BY extname
-        """
-        ok_extensions, extension_result = run_sql_db(sql_ext, dbname)
-        extensions = [row.get('extname') or list(row.values())[0] for row in extension_result['rows']] if ok_extensions else []
-        children.append(
-            {'name': 'Extensions', 'type': 'folder', 'children': [{'name': extension, 'type': 'extension', 'children': []} for extension in extensions]}
-        )
+                # Triggers
+                sql_trig = f"SELECT DISTINCT trigger_name FROM information_schema.triggers WHERE trigger_schema = {escaped_schema} ORDER BY trigger_name"
+                ok_tr, res_tr = run_sql_db(sql_trig, dbname)
+                trigs = [r['trigger_name'] for r in res_tr['rows']] if ok_tr and res_tr.get('rows') else []
+                schema_node['children'].append({'name': 'Triggers', 'type': 'folder', 'children': [{'name': tr, 'type': 'trigger'} for tr in trigs]})
 
-        sql_seq = """
-        SELECT sequence_schema, sequence_name FROM information_schema.sequences
-        ORDER BY sequence_schema, sequence_name
-        """
-        ok_sequences, sequence_result = run_sql_db(sql_seq, dbname)
-        sequence_children = []
-        if ok_sequences:
-            grouped = {}
-            for row in sequence_result['rows']:
-                schema = row.get('sequence_schema') or list(row.values())[0]
-                name = row.get('sequence_name') if 'sequence_name' in row else list(row.values())[1]
-                grouped.setdefault(schema, []).append(name)
-            for schema, names in grouped.items():
-                sequence_children.append(
-                    {'name': schema, 'type': 'folder', 'children': [{'name': name, 'type': 'sequence'} for name in names]}
-                )
-        children.append({'name': 'Sequences', 'type': 'folder', 'children': sequence_children})
+                # Types & Domains
+                sql_type = f"SELECT typname FROM pg_type t JOIN pg_namespace n ON t.typnamespace = n.oid WHERE n.nspname = {escaped_schema} AND typtype IN ('e','c','r') ORDER BY typname"
+                ok_tp, res_tp = run_sql_db(sql_type, dbname)
+                types = [r['typname'] for r in res_tp['rows']] if ok_tp and res_tp.get('rows') else []
+                if types:
+                    schema_node['children'].append({'name': 'Types', 'type': 'folder', 'children': [{'name': tp, 'type': 'type'} for tp in types]})
+
+                sql_dom = f"SELECT domain_name FROM information_schema.domains WHERE domain_schema = {escaped_schema} ORDER BY domain_name"
+                ok_dm, res_dm = run_sql_db(sql_dom, dbname)
+                doms = [r['domain_name'] for r in res_dm['rows']] if ok_dm and res_dm.get('rows') else []
+                if doms:
+                    schema_node['children'].append({'name': 'Domains', 'type': 'folder', 'children': [{'name': dm, 'type': 'domain'} for dm in doms]})
+
+                schema_nodes.append(schema_node)
+
+        children.append({'name': 'Schemas', 'type': 'folder', 'children': schema_nodes})
+
+        # 3. Extensions
+        sql_ext = "SELECT extname FROM pg_extension ORDER BY extname"
+        ok_e, res_e = run_sql_db(sql_ext, dbname)
+        exts = [r['extname'] for r in res_e['rows']] if ok_e and res_e.get('rows') else []
+        children.append({'name': 'Extensions', 'type': 'folder', 'children': [{'name': e, 'type': 'extension'} for e in exts]})
+
+        # 4. Foreign Data Wrappers
+        sql_fdw = "SELECT fdwname FROM pg_foreign_data_wrapper ORDER BY fdwname"
+        ok_fdw, res_fdw = run_sql_db(sql_fdw, dbname)
+        fdws = [r['fdwname'] for r in res_fdw['rows']] if ok_fdw and res_fdw.get('rows') else []
+        if fdws:
+            children.append({'name': 'Foreign Data Wrappers', 'type': 'folder', 'children': [{'name': fdw, 'type': 'fdw'} for fdw in fdws]})
+
+        # 5. Foreign Servers
+        sql_srv = "SELECT srvname FROM pg_foreign_server ORDER BY srvname"
+        ok_srv, res_srv = run_sql_db(sql_srv, dbname)
+        srvs = [r['srvname'] for r in res_srv['rows']] if ok_srv and res_srv.get('rows') else []
+        if srvs:
+            children.append({'name': 'Foreign Servers', 'type': 'folder', 'children': [{'name': srv, 'type': 'foreign_server'} for srv in srvs]})
+
+        # 6. Languages
+        sql_lang = "SELECT lanname FROM pg_language ORDER BY lanname"
+        ok_lang, res_lang = run_sql_db(sql_lang, dbname)
+        langs = [r['lanname'] for r in res_lang['rows']] if ok_lang and res_lang.get('rows') else []
+        if langs:
+            children.append({'name': 'Languages', 'type': 'folder', 'children': [{'name': lang, 'type': 'language'} for lang in langs]})
+
+        # 7. Publications
+        sql_pub = "SELECT pubname FROM pg_publication ORDER BY pubname"
+        ok_pub, res_pub = run_sql_db(sql_pub, dbname)
+        pubs = [r['pubname'] for r in res_pub['rows']] if ok_pub and res_pub.get('rows') else []
+        if pubs:
+            children.append({'name': 'Publications', 'type': 'folder', 'children': [{'name': pub, 'type': 'publication'} for pub in pubs]})
+
+        # 8. Subscriptions
+        sql_sub = "SELECT subname FROM pg_subscription ORDER BY subname"
+        ok_sub, res_sub = run_sql_db(sql_sub, dbname)
+        subs = [r['subname'] for r in res_sub['rows']] if ok_sub and res_sub.get('rows') else []
+        if subs:
+            children.append({'name': 'Subscriptions', 'type': 'folder', 'children': [{'name': sub, 'type': 'subscription'} for sub in subs]})
 
         tree = {'name': dbname, 'type': 'database', 'children': children}
         return jsonify({'status': 'ok', 'tree': tree})
@@ -269,49 +304,96 @@ def api_table_children():
     if not (dbname and schema and table):
         return jsonify({'status': 'error', 'error': 'missing parameters (dbname/schema/table)'}), 400
     try:
-        sql_cols = """
+        escaped_schema = "'" + esc(schema) + "'"
+        escaped_table = "'" + esc(table) + "'"
+
+        # Columns
+        sql_cols = f"""
         SELECT column_name, data_type, is_nullable, column_default
         FROM information_schema.columns
-        WHERE table_schema = %s AND table_name = %s
+        WHERE table_schema = {escaped_schema} AND table_name = {escaped_table}
         ORDER BY ordinal_position
         """
-        ok_columns, columns_result = run_sql_db(sql_cols.replace('%s', "'" + esc(schema) + "'", 1).replace('%s', "'" + esc(table) + "'", 1), dbname)
-        columns = []
-        if ok_columns:
-            for row in columns_result['rows']:
-                columns.append(
-                    {
-                        'name': row.get('column_name') or list(row.values())[0],
-                        'type': row.get('data_type'),
-                        'nullable': row.get('is_nullable'),
-                        'default': row.get('column_default'),
-                    }       
-                )
+        ok_columns, columns_result = run_sql_db(sql_cols, dbname)
+        columns = [
+            {
+                'name': r.get('column_name') or list(r.values())[0],
+                'type': r.get('data_type'),
+                'nullable': r.get('is_nullable'),
+                'default': r.get('column_default'),
+            }
+            for r in (columns_result.get('rows') if ok_columns else [])
+        ]
 
-        sql_idx = """
+        # Indexes
+        sql_idx = f"""
         SELECT indexname, indexdef FROM pg_indexes
-        WHERE schemaname = %s AND tablename = %s
+        WHERE schemaname = {escaped_schema} AND tablename = {escaped_table}
         ORDER BY indexname
         """
-        ok_indexes, index_result = run_sql_db(sql_idx.replace('%s', "'" + esc(schema) + "'", 1).replace('%s', "'" + esc(table) + "'", 1), dbname)
+        ok_indexes, index_result = run_sql_db(sql_idx, dbname)
         indexes = [
-            {'name': row.get('indexname') or list(row.values())[0], 'def': row.get('indexdef') or list(row.values())[1]}
-            for row in index_result['rows']
-        ] if ok_indexes else []
+            {'name': r.get('indexname') or list(r.values())[0], 'def': r.get('indexdef') or list(r.values())[1]}
+            for r in (index_result.get('rows') if ok_indexes else [])
+        ]
 
-        sql_cons = """
+        # Constraints
+        sql_cons = f"""
         SELECT c.conname, pg_get_constraintdef(c.oid) as def
         FROM pg_constraint c
         JOIN pg_class t ON c.conrelid = t.oid
         JOIN pg_namespace n ON t.relnamespace = n.oid
-        WHERE n.nspname = %s AND t.relname = %s
+        WHERE n.nspname = {escaped_schema} AND t.relname = {escaped_table}
         ORDER BY c.conname
         """
-        ok_constraints, constraint_result = run_sql_db(sql_cons.replace('%s', "'" + esc(schema) + "'", 1).replace('%s', "'" + esc(table) + "'", 1), dbname)
+        ok_constraints, constraint_result = run_sql_db(sql_cons, dbname)
         constraints = [
-            {'name': row.get('conname') or list(row.values())[0], 'def': row.get('def') or list(row.values())[1]}
-            for row in constraint_result['rows']
-        ] if ok_constraints else []
+            {'name': r.get('conname') or list(r.values())[0], 'def': r.get('def') or list(r.values())[1]}
+            for r in (constraint_result.get('rows') if ok_constraints else [])
+        ]
+
+        # Rules
+        sql_rules = f"""
+        SELECT r.rulename, pg_get_ruledef(r.oid) as def
+        FROM pg_rewrite r
+        JOIN pg_class c ON r.ev_class = c.oid
+        JOIN pg_namespace n ON c.relnamespace = n.oid
+        WHERE n.nspname = {escaped_schema} AND c.relname = {escaped_table} AND r.rulename != '_RETURN'
+        ORDER BY r.rulename
+        """
+        ok_rules, rules_result = run_sql_db(sql_rules, dbname)
+        rules = [
+            {'name': r.get('rulename') or list(r.values())[0], 'def': r.get('def') or list(r.values())[1]}
+            for r in (rules_result.get('rows') if ok_rules else [])
+        ]
+
+        # Triggers
+        sql_trigs = f"""
+        SELECT DISTINCT trigger_name
+        FROM information_schema.triggers
+        WHERE event_object_schema = {escaped_schema} AND event_object_table = {escaped_table}
+        ORDER BY trigger_name
+        """
+        ok_trigs, trigs_result = run_sql_db(sql_trigs, dbname)
+        triggers = [
+            {'name': r.get('trigger_name') or list(r.values())[0]}
+            for r in (trigs_result.get('rows') if ok_trigs else [])
+        ]
+
+        # Policies
+        sql_pols = f"""
+        SELECT p.polname
+        FROM pg_policy p
+        JOIN pg_class c ON p.polrelid = c.oid
+        JOIN pg_namespace n ON c.relnamespace = n.oid
+        WHERE n.nspname = {escaped_schema} AND c.relname = {escaped_table}
+        ORDER BY p.polname
+        """
+        ok_pols, pols_result = run_sql_db(sql_pols, dbname)
+        policies = [
+            {'name': r.get('polname') or list(r.values())[0]}
+            for r in (pols_result.get('rows') if ok_pols else [])
+        ]
 
         sql_rows = f'SELECT * FROM {quote_ident(schema)}.{quote_ident(table)} LIMIT 20'
         ok_rows, rows = run_sql_db(sql_rows, dbname)
@@ -323,6 +405,9 @@ def api_table_children():
                 'columns': columns,
                 'indexes': indexes,
                 'constraints': constraints,
+                'rules': rules,
+                'triggers': triggers,
+                'policies': policies,
                 'sample': sample,
             }
         )

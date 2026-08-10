@@ -42,19 +42,276 @@ const ObjectTree = (() => {
     } catch (_) {}
   }
 
+  let _lastFocusedLabelRow = null;
+
+  /* ── Selection Helper ────────────────────────────────── */
+  function _selectNode(label, el, focus = false) {
+    if (_container) {
+      _container.querySelectorAll('.label-row.active, .tree-node.active, .label-row[aria-selected="true"]').forEach(n => {
+        n.classList.remove('active');
+        if (n.hasAttribute('aria-selected')) n.setAttribute('aria-selected', 'false');
+      });
+    }
+    if (label) {
+      label.classList.add('active');
+      label.setAttribute('aria-selected', 'true');
+      _lastFocusedLabelRow = label;
+      if (focus) {
+        label.focus();
+        try { label.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+      }
+    }
+    if (el) el.classList.add('active');
+  }
+
+  /* ── Visible Nodes Helper for Keyboard Traversal ─────── */
+  function _getVisibleRows() {
+    if (!_container) return [];
+    const rows = Array.from(_container.querySelectorAll('.label-row'));
+    return rows.filter(row => {
+      let curr = row;
+      while (curr && curr !== _container) {
+        if (curr.style && curr.style.display === 'none') return false;
+        if (curr.classList.contains('children')) {
+          const parentNode = curr.parentElement;
+          if (parentNode && !parentNode.classList.contains('expanded')) return false;
+        }
+        curr = curr.parentElement;
+      }
+      return true;
+    });
+  }
+
   /* ── Init ────────────────────────────────────────────── */
   function init(containerId = 'treeContainer') {
     _container = document.getElementById(containerId);
     if (!_container) return;
     _restoreExpanded();
+
+    _bindKeyboardNavigation();
+
     const btn = document.getElementById('refreshExplorerBtn');
-    if (btn) btn.addEventListener('click', load);
+    if (btn) {
+      btn.addEventListener('click', async () => {
+        const icon = btn.querySelector('i, svg');
+        if (icon) icon.classList.add('spin');
+        await load();
+        if (icon) icon.classList.remove('spin');
+      });
+    }
+
+    const filterInput = document.getElementById('treeFilterInput');
+    const clearBtn   = document.getElementById('treeFilterClearBtn');
+
+    if (filterInput) {
+      filterInput.addEventListener('input', e => {
+        const q = e.target.value.trim();
+        if (clearBtn) clearBtn.style.display = q ? 'inline-flex' : 'none';
+        _filterTree(q);
+      });
+
+      filterInput.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          filterInput.value = '';
+          if (clearBtn) clearBtn.style.display = 'none';
+          _filterTree('');
+          filterInput.blur();
+        }
+      });
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        if (filterInput) {
+          filterInput.value = '';
+          filterInput.focus();
+        }
+        clearBtn.style.display = 'none';
+        _filterTree('');
+      });
+    }
+  }
+
+  function _bindKeyboardNavigation() {
+    if (!_container) return;
+    _container.setAttribute('tabindex', '0');
+    _container.setAttribute('role', 'tree');
+    _container.setAttribute('aria-label', 'Object explorer');
+
+    _container.addEventListener('keydown', e => {
+      const activeEl = document.activeElement;
+      const tag = activeEl ? activeEl.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' ||
+          (activeEl && activeEl.closest && (activeEl.closest('.monaco-editor') || activeEl.closest('#commandPaletteModal')))) {
+        return;
+      }
+
+      const visibleRows = _getVisibleRows();
+      if (!visibleRows.length) return;
+
+      let activeIndex = visibleRows.findIndex(r => r.classList.contains('active') || r === activeEl);
+      if (activeIndex === -1 && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+        activeIndex = 0;
+      }
+
+      const currentLabel = visibleRows[activeIndex];
+      const currentNode  = currentLabel ? currentLabel.closest('.tree-node') : null;
+
+      switch (e.key) {
+        case 'ArrowDown': {
+          e.preventDefault();
+          const nextIndex = Math.min(activeIndex + 1, visibleRows.length - 1);
+          const nextRow = visibleRows[nextIndex];
+          if (nextRow) _selectNode(nextRow, nextRow.closest('.tree-node'), true);
+          break;
+        }
+        case 'ArrowUp': {
+          e.preventDefault();
+          const prevIndex = Math.max(activeIndex - 1, 0);
+          const prevRow = visibleRows[prevIndex];
+          if (prevRow) _selectNode(prevRow, prevRow.closest('.tree-node'), true);
+          break;
+        }
+        case 'ArrowRight': {
+          if (!currentNode || !currentLabel) break;
+          const isExpandable = ['folder', 'schema', 'table', 'view', 'database', 'server'].includes(currentNode.dataset.type);
+          if (isExpandable) {
+            e.preventDefault();
+            if (!currentNode.classList.contains('expanded')) {
+              const caret = currentLabel.querySelector('.tree-caret, .object-tree-toggle');
+              if (caret) caret.click();
+              else currentLabel.click();
+            } else {
+              const childWrap = currentNode.querySelector('.children');
+              if (childWrap) {
+                const firstChildRow = childWrap.querySelector('.label-row');
+                if (firstChildRow) _selectNode(firstChildRow, firstChildRow.closest('.tree-node'), true);
+              }
+            }
+          }
+          break;
+        }
+        case 'ArrowLeft': {
+          if (!currentNode || !currentLabel) break;
+          e.preventDefault();
+          if (currentNode.classList.contains('expanded')) {
+            const caret = currentLabel.querySelector('.tree-caret, .object-tree-toggle');
+            if (caret) caret.click();
+            else currentLabel.click();
+          } else {
+            const parentChildrenWrap = currentNode.parentElement;
+            if (parentChildrenWrap && parentChildrenWrap.classList.contains('children')) {
+              const parentNode = parentChildrenWrap.closest('.tree-node');
+              if (parentNode) {
+                const parentLabel = parentNode.querySelector('.label-row');
+                if (parentLabel) _selectNode(parentLabel, parentNode, true);
+              }
+            }
+          }
+          break;
+        }
+        case 'Home': {
+          e.preventDefault();
+          const firstRow = visibleRows[0];
+          if (firstRow) _selectNode(firstRow, firstRow.closest('.tree-node'), true);
+          break;
+        }
+        case 'End': {
+          e.preventDefault();
+          const lastRow = visibleRows[visibleRows.length - 1];
+          if (lastRow) _selectNode(lastRow, lastRow.closest('.tree-node'), true);
+          break;
+        }
+        case 'Enter': {
+          if (!currentLabel) break;
+          e.preventDefault();
+          currentLabel.click();
+          break;
+        }
+        case 'Escape': {
+          const menu = document.getElementById('ctxMenu');
+          if (menu && menu.style.display !== 'none') {
+            e.preventDefault();
+            _hideCtxMenu();
+          }
+          break;
+        }
+      }
+    });
+  }
+
+  function _filterTree(rawQuery) {
+    if (!_container) return;
+    const query = (rawQuery || '').trim().toLowerCase();
+    const nodes = _container.querySelectorAll('.tree-node');
+
+    if (!query) {
+      nodes.forEach(n => {
+        n.style.display = '';
+        _restoreLabelHtml(n);
+        if (_expandedPaths.has(n.dataset.name)) n.classList.add('expanded');
+        else n.classList.remove('expanded');
+      });
+      return;
+    }
+
+    nodes.forEach(n => {
+      const name = (n.dataset.name || '').toLowerCase();
+      const match = name.includes(query);
+      const childMatch = _hasMatchingChild(n, query);
+      const show = match || childMatch;
+      n.style.display = show ? '' : 'none';
+
+      if (show) {
+        if (childMatch) n.classList.add('expanded');
+        if (match) _highlightLabelHtml(n, rawQuery.trim());
+        else _restoreLabelHtml(n);
+      } else {
+        _restoreLabelHtml(n);
+      }
+    });
+  }
+
+  function _hasMatchingChild(node, query) {
+    const children = node.querySelectorAll('.tree-node');
+    for (let i = 0; i < children.length; i++) {
+      if ((children[i].dataset.name || '').toLowerCase().includes(query)) return true;
+    }
+    return false;
+  }
+
+  function _highlightLabelHtml(node, query) {
+    const labelSpan = node.querySelector('.tree-label');
+    if (!labelSpan) return;
+    if (!node._rawLabelText) node._rawLabelText = labelSpan.textContent;
+    const orig = node._rawLabelText;
+    if (!query) {
+      labelSpan.textContent = orig;
+      return;
+    }
+    const idx = orig.toLowerCase().indexOf(query.toLowerCase());
+    if (idx >= 0) {
+      const before = _esc(orig.slice(0, idx));
+      const match = _esc(orig.slice(idx, idx + query.length));
+      const after = _esc(orig.slice(idx + query.length));
+      labelSpan.innerHTML = `${before}<mark class="tree-match">${match}</mark>${after}`;
+    } else {
+      labelSpan.textContent = orig;
+    }
+  }
+
+  function _restoreLabelHtml(node) {
+    const labelSpan = node.querySelector('.tree-label');
+    if (!labelSpan) return;
+    if (node._rawLabelText) {
+      labelSpan.textContent = node._rawLabelText;
+    }
   }
 
   /* ── Load ────────────────────────────────────────────── */
   async function load() {
     if (!_container) return;
-    _container.innerHTML = '<div class="tree-loading"><i class="bi bi-hourglass-split spin"></i> Loading…</div>';
+    _container.innerHTML = '<div class="tree-loading-line"><i class="bi bi-hourglass-split spin"></i> Loading…</div>';
 
     // Get registered servers
     let servers = [];
@@ -98,10 +355,15 @@ const ObjectTree = (() => {
     if (!hasRegistered && !sessionCfg) {
       const hint = document.createElement('div');
       hint.className = 'tree-empty-hint';
-      hint.innerHTML = `<i class="bi bi-info-circle"></i> No servers registered.<br>
-        <button class="btn btn-xs btn-primary" style="margin-top:6px" onclick="Servers.openModal()">
-          <i class="bi bi-plus-lg"></i> Register Server
-        </button>`;
+      hint.innerHTML = `
+        <div class="tree-empty-card">
+          <i class="bi bi-database-exclamation tree-empty-icon"></i>
+          <div class="tree-empty-title">No Active Connection</div>
+          <div class="tree-empty-desc">Connect to a PostgreSQL database to explore servers, databases, schemas, and objects.</div>
+          <button class="btn btn-xs btn-primary" onclick="Panels.switchSidebarPanel('connect')">
+            <i class="bi bi-plug-fill"></i> Connect Database
+          </button>
+        </div>`;
       serversRoot.childWrap.appendChild(hint);
     }
 
@@ -116,6 +378,10 @@ const ObjectTree = (() => {
       if (connNode && !connNode._loaded) {
         connNode.querySelector('.label-row')?.click();
       }
+    }
+
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
     }
   }
 
@@ -146,7 +412,10 @@ const ObjectTree = (() => {
         { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => load() },
       ]);
     });
-    label.addEventListener('click', () => _toggleExpanded(el));
+    label.addEventListener('click', () => {
+      _selectNode(label, el);
+      _toggleExpanded(el);
+    });
     label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
 
     const childWrap = document.createElement('div');
@@ -219,6 +488,7 @@ const ObjectTree = (() => {
 
     // Click to expand / connect
     label.addEventListener('click', async () => {
+      _selectNode(label, el);
       const isConn = el.classList.contains('sv-connected');
       if (!isConn && !el._loaded) {
         // Try to connect
@@ -412,7 +682,10 @@ const ObjectTree = (() => {
       ]);
     });
 
-    label.addEventListener('click', () => _toggleLazy(el, childWrap, () => _loadDatabase(dbname, childWrap)));
+    label.addEventListener('click', () => {
+      _selectNode(label, el);
+      _toggleLazy(el, childWrap, () => _loadDatabase(dbname, childWrap));
+    });
     label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
 
     return el;
@@ -494,22 +767,38 @@ const ObjectTree = (() => {
       if (r.status !== 'ok') { childWrap.innerHTML = `<div class="tree-hint error">${_esc(r.error || 'Error')}</div>`; return; }
 
       // Columns
-      const colSec = _sectionHeader('Columns');
-      childWrap.appendChild(colSec);
-      (r.columns || []).forEach(col => {
-        childWrap.appendChild(_leafNode(
-          `${col.name}  ${col.type || ''}${col.nullable === 'NO' ? ' ✕' : ''}`,
-          'column', null));
-      });
-      // Indexes
-      if (r.indexes?.length) {
-        childWrap.appendChild(_sectionHeader(`Indexes (${r.indexes.length})`));
-        r.indexes.forEach(i => childWrap.appendChild(_leafNode(i.name, 'index', null)));
+      if (r.columns?.length) {
+        childWrap.appendChild(_sectionHeader(`Columns (${r.columns.length})`));
+        r.columns.forEach(col => {
+          childWrap.appendChild(_leafNode(
+            `${col.name}  ${col.type || ''}${col.nullable === 'NO' ? ' ✕' : ''}`,
+            'column', null));
+        });
       }
       // Constraints
       if (r.constraints?.length) {
         childWrap.appendChild(_sectionHeader(`Constraints (${r.constraints.length})`));
         r.constraints.forEach(c => childWrap.appendChild(_leafNode(c.name, 'constraint', null)));
+      }
+      // Indexes
+      if (r.indexes?.length) {
+        childWrap.appendChild(_sectionHeader(`Indexes (${r.indexes.length})`));
+        r.indexes.forEach(i => childWrap.appendChild(_leafNode(i.name, 'index', null)));
+      }
+      // Rules
+      if (r.rules?.length) {
+        childWrap.appendChild(_sectionHeader(`Rules (${r.rules.length})`));
+        r.rules.forEach(rl => childWrap.appendChild(_leafNode(rl.name, 'rule', null)));
+      }
+      // Triggers
+      if (r.triggers?.length) {
+        childWrap.appendChild(_sectionHeader(`Triggers (${r.triggers.length})`));
+        r.triggers.forEach(tr => childWrap.appendChild(_leafNode(tr.name, 'trigger', null)));
+      }
+      // Policies
+      if (r.policies?.length) {
+        childWrap.appendChild(_sectionHeader(`Policies (${r.policies.length})`));
+        r.policies.forEach(p => childWrap.appendChild(_leafNode(p.name, 'policy', null)));
       }
     } catch (e) {
       childWrap.innerHTML = `<div class="tree-hint error">${_esc(String(e))}</div>`;
@@ -534,28 +823,50 @@ const ObjectTree = (() => {
   /* ── Category icon helpers ───────────────────────────── */
   function _categoryIconClass(folderName) {
     return ({
-      'Tables':      'bi-table',
-      'Views':       'bi-eye-fill',
-      'Functions':   'bi-braces',
-      'Procedures':  'bi-gear-wide-connected',
-      'Triggers':    'bi-lightning-fill',
-      'Sequences':   'bi-arrow-repeat',
-      'Extensions':  'bi-puzzle-fill',
-      'Schemas':     'bi-diagram-3-fill',
-      'Indexes':     'bi-sort-alpha-down',
-      'Constraints': 'bi-shield-check',
+      'Tables':                 'bi-table',
+      'Foreign Tables':         'bi-table',
+      'Views':                  'bi-eye-fill',
+      'Materialized Views':     'bi-eye-slash-fill',
+      'Functions':              'bi-braces',
+      'Procedures':             'bi-gear-wide-connected',
+      'Triggers':               'bi-lightning-fill',
+      'Sequences':              'bi-arrow-repeat',
+      'Extensions':             'bi-puzzle-fill',
+      'Schemas':                'bi-diagram-3-fill',
+      'Catalogs':               'bi-journals',
+      'Types':                  'bi-input-cursor-text',
+      'Domains':                'bi-bounding-box-circles',
+      'Foreign Data Wrappers':  'bi-box-arrow-up-right',
+      'Foreign Servers':        'bi-hdd-stack',
+      'Languages':              'bi-code-slash',
+      'Publications':           'bi-journal-arrow-up',
+      'Subscriptions':          'bi-journal-arrow-down',
+      'Indexes':                'bi-sort-alpha-down',
+      'Constraints':            'bi-shield-check',
+      'Rules':                  'bi-sliders',
+      'Policies':               'bi-shield-lock',
     })[folderName] || 'bi-folder-fill';
   }
   function _categoryColorClass(folderName) {
     return ({
-      'Tables':      'tree-icon-table',
-      'Views':       'tree-icon-view',
-      'Functions':   'tree-icon-function',
-      'Procedures':  'tree-icon-procedure',
-      'Triggers':    'tree-icon-trigger',
-      'Sequences':   'tree-icon-sequence',
-      'Extensions':  'tree-icon-extension',
-      'Schemas':     'tree-icon-schema',
+      'Tables':                 'tree-icon-table',
+      'Foreign Tables':         'tree-icon-table',
+      'Views':                  'tree-icon-view',
+      'Materialized Views':     'tree-icon-view',
+      'Functions':              'tree-icon-function',
+      'Procedures':             'tree-icon-procedure',
+      'Triggers':               'tree-icon-trigger',
+      'Sequences':              'tree-icon-sequence',
+      'Extensions':             'tree-icon-extension',
+      'Schemas':                'tree-icon-schema',
+      'Catalogs':               'tree-icon-schema',
+      'Types':                  'tree-icon-type',
+      'Domains':                'tree-icon-type',
+      'Foreign Data Wrappers':  'tree-icon-extension',
+      'Foreign Servers':        'tree-icon-server',
+      'Languages':              'tree-icon-function',
+      'Publications':           'tree-icon-view',
+      'Subscriptions':          'tree-icon-view',
     })[folderName] || 'tree-icon-folder';
   }
 
@@ -596,7 +907,11 @@ const ObjectTree = (() => {
     }
     el.appendChild(childWrap);
 
-    label.addEventListener('click', () => { _toggleExpanded(el); _saveExpanded(); });
+    label.addEventListener('click', () => {
+      _selectNode(label, el);
+      _toggleExpanded(el);
+      _saveExpanded();
+    });
     label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
 
     if (_expandedPaths.has(el.dataset.name)) el.classList.add('expanded');
@@ -721,7 +1036,10 @@ const ObjectTree = (() => {
     childWrap.className = 'children';
     el.appendChild(childWrap);
 
-    label.addEventListener('click', () => _toggleLazy(el, childWrap, loader));
+    label.addEventListener('click', () => {
+      _selectNode(label, el);
+      _toggleLazy(el, childWrap, loader);
+    });
     label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
     return el;
   }
@@ -757,8 +1075,6 @@ const ObjectTree = (() => {
     if (!menu) return;
     menu.innerHTML = '';
     menu.style.display = 'block';
-    menu.style.left = x + 'px';
-    menu.style.top  = y + 'px';
 
     items.forEach(item => {
       if (item.sep) {
@@ -768,10 +1084,26 @@ const ObjectTree = (() => {
         return;
       }
       const btn = document.createElement('button');
-      btn.innerHTML = `<i class="bi ${item.icon}"></i> ${item.label}`;
+      let html = `<i class="bi ${item.icon}"></i> <span>${_esc(item.label)}</span>`;
+      if (item.shortcut) {
+        html += `<span class="ctx-shortcut">${_esc(item.shortcut)}</span>`;
+      }
+      btn.innerHTML = html;
       btn.addEventListener('click', () => { _hideCtxMenu(); item.fn(); });
       menu.appendChild(btn);
     });
+
+    // Viewport overflow boundary check
+    const menuWidth  = menu.offsetWidth || 190;
+    const menuHeight = menu.offsetHeight || 160;
+    const winWidth   = window.innerWidth;
+    const winHeight  = window.innerHeight;
+
+    if (x + menuWidth > winWidth)  x = Math.max(10, winWidth - menuWidth - 10);
+    if (y + menuHeight > winHeight) y = Math.max(10, winHeight - menuHeight - 10);
+
+    menu.style.left = x + 'px';
+    menu.style.top  = y + 'px';
 
     document.addEventListener('click', _hideCtxMenu, { once: true });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') _hideCtxMenu(); }, { once: true });
@@ -780,10 +1112,14 @@ const ObjectTree = (() => {
   function _hideCtxMenu() {
     const menu = document.getElementById('ctxMenu');
     if (menu) menu.style.display = 'none';
+    if (_lastFocusedLabelRow) {
+      try { _lastFocusedLabelRow.focus(); } catch (_) {}
+    }
   }
 
   function _tableCtxMenu(x, y, item, dbname) {
     const schema = item._schema || 'public';
+    const kind = item.type === 'view' ? 'VIEW' : 'TABLE';
     _showCtxMenu(x, y, [
       { label: 'View/Edit Rows', icon: 'bi-table', fn: () => _onTableClick(item, dbname, document.querySelector(`.tree-node[data-name="${item.name}"][data-type="${item.type}"]`) || {}, document.createElement('div')) },
       { label: 'View DDL', icon: 'bi-code-square', fn: async () => {
@@ -798,7 +1134,12 @@ const ObjectTree = (() => {
       { sep: true },
       { label: `Drop ${item.type}…`, icon: 'bi-trash-fill', fn: async () => {
         if (!confirm(`Drop ${item.type} "${schema}"."${item.name}"?`)) return;
-        const r = await PG.apiPost('/api/run_sql', { sql: `DROP ${item.type === 'view' ? 'VIEW' : 'TABLE'} "${schema}"."${item.name}" CASCADE`, dbname });
+        let r = await PG.apiPost('/api/run_sql', { sql: `DROP ${kind} "${schema}"."${item.name}"`, dbname });
+        if (r.status !== 'ok' && r.error && (r.error.includes('depends on') || r.error.includes('dependent'))) {
+          if (confirm(`Object "${schema}.${item.name}" has dependencies:\n\n${r.error}\n\nDo you want to DROP with CASCADE?`)) {
+            r = await PG.apiPost('/api/run_sql', { sql: `DROP ${kind} "${schema}"."${item.name}" CASCADE`, dbname });
+          }
+        }
         if (r.status === 'ok') { Notify.success(`Dropped ${item.name}`); load(); }
         else Notify.error(r.error || 'Failed');
       }},
@@ -856,6 +1197,10 @@ const ObjectTree = (() => {
       <i class="bi ${_iconClass(type)} tree-icon ${_iconColorClass(type)}"></i>
       <span class="tree-label">${_esc(name)}</span>
     </div>`;
+    const label = el.querySelector('.label-row');
+    if (label) {
+      label.addEventListener('click', () => _selectNode(label, el));
+    }
     return el;
   }
 
@@ -869,43 +1214,54 @@ const ObjectTree = (() => {
   /* ── Icon helpers ────────────────────────────────────── */
   function _iconClass(type) {
     return ({
-      server:        'bi-hdd-network-fill',
-      database:      'bi-database-fill',
-      schema:        'bi-diagram-3-fill',
-      folder:        'bi-folder-fill',
-      table:         'bi-table',
-      view:          'bi-eye-fill',
-      function:      'bi-braces',
-      procedure:     'bi-gear-wide-connected',
-      trigger:       'bi-lightning-fill',
-      sequence:      'bi-arrow-repeat',
-      extension:     'bi-puzzle-fill',
-      column:        'bi-layout-three-columns',
-      index:         'bi-sort-alpha-down',
-      constraint:    'bi-shield-check',
-      'login-role':  'bi-person-fill',
-      'group-role':  'bi-people-fill',
-      tablespace:    'bi-device-hdd',
+      server:           'bi-hdd-network-fill',
+      database:         'bi-database-fill',
+      schema:           'bi-diagram-3-fill',
+      folder:           'bi-folder-fill',
+      table:            'bi-table',
+      view:             'bi-eye-fill',
+      function:         'bi-braces',
+      procedure:        'bi-gear-wide-connected',
+      trigger:          'bi-lightning-fill',
+      sequence:         'bi-arrow-repeat',
+      extension:        'bi-puzzle-fill',
+      type:             'bi-input-cursor-text',
+      domain:           'bi-bounding-box-circles',
+      fdw:              'bi-box-arrow-up-right',
+      foreign_server:   'bi-hdd-stack',
+      language:         'bi-code-slash',
+      publication:      'bi-journal-arrow-up',
+      subscription:     'bi-journal-arrow-down',
+      column:           'bi-layout-three-columns',
+      index:            'bi-sort-alpha-down',
+      constraint:       'bi-shield-check',
+      rule:             'bi-sliders',
+      policy:           'bi-shield-lock',
+      'login-role':     'bi-person-fill',
+      'group-role':     'bi-people-fill',
+      tablespace:       'bi-device-hdd',
     })[type] || 'bi-circle-fill';
   }
 
   function _iconColorClass(type) {
     return ({
-      server:        'tree-icon-server',
-      database:      'tree-icon-database',
-      schema:        'tree-icon-schema',
-      folder:        'tree-icon-folder',
-      table:         'tree-icon-table',
-      view:          'tree-icon-view',
-      function:      'tree-icon-function',
-      procedure:     'tree-icon-function',
-      trigger:       'tree-icon-trigger',
-      sequence:      'tree-icon-sequence',
-      extension:     'tree-icon-extension',
-      column:        'tree-icon-column',
-      'login-role':  'tree-icon-role',
-      'group-role':  'tree-icon-role',
-      tablespace:    'tree-icon-tablespace',
+      server:           'tree-icon-server',
+      database:         'tree-icon-database',
+      schema:           'tree-icon-schema',
+      folder:           'tree-icon-folder',
+      table:            'tree-icon-table',
+      view:             'tree-icon-view',
+      function:         'tree-icon-function',
+      procedure:        'tree-icon-function',
+      trigger:          'tree-icon-trigger',
+      sequence:         'tree-icon-sequence',
+      extension:        'tree-icon-extension',
+      type:             'tree-icon-type',
+      domain:           'tree-icon-type',
+      column:           'tree-icon-column',
+      'login-role':     'tree-icon-role',
+      'group-role':     'tree-icon-role',
+      tablespace:       'tree-icon-tablespace',
     })[type] || '';
   }
 

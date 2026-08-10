@@ -20,7 +20,7 @@ const Panels = (() => {
   window.workspaceDocs = workspaceDocs;
 
   /* ── Sidebar panels ──────────────────────────────────────── */
-  const _sidebarPanels = ['connect', 'explorer', 'history', 'search', 'admin'];
+  const _sidebarPanels = ['connect', 'explorer', 'history', 'search', 'admin', 'settings'];
   let _activeSidebar   = 'connect';
 
   /* ── Activity bar init ───────────────────────────────────── */
@@ -31,16 +31,6 @@ const Panels = (() => {
       if (!btn) return;
       btn.addEventListener('click', () => switchSidebarPanel(name));
     });
-
-    // Settings button → open modal
-    const settingsBtn = document.getElementById('activityBtn-settings');
-    if (settingsBtn) {
-      settingsBtn.addEventListener('click', () => {
-        if (typeof Settings !== 'undefined' && typeof Settings.openModal === 'function') {
-          Settings.openModal();
-        }
-      });
-    }
 
     // Account button → profile page
     const accountBtn = document.getElementById('activityAccountBtn');
@@ -76,14 +66,25 @@ const Panels = (() => {
 
   /* ── Switch sidebar panel ────────────────────────────────── */
   function switchSidebarPanel(name) {
-    if (name === 'settings') {
-      if (typeof Settings !== 'undefined' && typeof Settings.openModal === 'function') {
-        Settings.openModal();
-      }
-      return;
-    }
-
     _activeSidebar = name;
+
+    // If sidebar is closed, reopen it when switching panels
+    const sidebar = document.getElementById('sidebar');
+    if (sidebar && sidebar.classList.contains('sidebar--closed')) {
+      const reopenTab = document.getElementById('reopenExplorerTab');
+      sidebar.classList.remove('sidebar--closed');
+      const handle = document.getElementById('resizeHandle');
+      if (handle) handle.classList.remove('handle--hidden');
+      if (reopenTab) reopenTab.hidden = true;
+      let w;
+      try { w = localStorage.getItem('explorerWidth'); } catch (_) {}
+      if (w) {
+        sidebar.style.width = w;
+        document.documentElement.style.setProperty('--sidebar-w', w);
+      }
+      setTimeout(() => window.editor?.layout?.(), 50);
+      try { localStorage.setItem('explorerClosed', '0'); } catch (_) {}
+    }
 
     // If we're on profile page and switching to a sidebar panel, switch workspace back
     if (activePage === 'profile') {
@@ -103,6 +104,7 @@ const Panels = (() => {
 
     if (name === 'history') QueryHistory.renderPanel('historyList');
     if (name === 'admin')   _loadAdminStats();
+    if (name === 'settings' && window.lucide) window.lucide.createIcons();
   }
 
   /* ── Toggle Copilot assistant panel ─────────────────────── */

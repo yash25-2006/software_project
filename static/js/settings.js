@@ -82,35 +82,25 @@ const Settings = (() => {
     if (el) el.textContent = val;
   }
 
-  /* ── Modal overlay control ──────────────────────────────── */
+  /* ── Sidebar panel control ──────────────────────────────── */
   function openModal() {
-    const modal = document.getElementById('settingsModal');
-    if (!modal) return;
-    modal.hidden = false;
-    modal.removeAttribute('hidden');
-    modal.style.display = 'flex';
-    modal.classList.add('modal--open');
-    if (window.lucide && typeof window.lucide.createIcons === 'function') {
-      window.lucide.createIcons();
+    if (typeof Panels !== 'undefined' && typeof Panels.switchSidebarPanel === 'function') {
+      Panels.switchSidebarPanel('settings');
     }
   }
 
   function closeModal() {
-    const modal = document.getElementById('settingsModal');
-    if (!modal) return;
-    modal.classList.remove('modal--open');
-    modal.style.display = 'none';
-    modal.hidden = true;
-    modal.setAttribute('hidden', '');
+    if (typeof Panels !== 'undefined' && typeof Panels.switchSidebarPanel === 'function') {
+      Panels.switchSidebarPanel('explorer');
+    }
   }
 
   function toggleModal() {
-    const modal = document.getElementById('settingsModal');
-    if (!modal) return;
-    if (modal.hidden || modal.style.display === 'none' || !modal.classList.contains('modal--open')) {
-      openModal();
-    } else {
+    const btn = document.getElementById('activityBtn-settings');
+    if (btn && btn.classList.contains('active')) {
       closeModal();
+    } else {
+      openModal();
     }
   }
 
@@ -118,21 +108,6 @@ const Settings = (() => {
   function init() {
     const s = load();
     apply(s);
-
-    // Modal listeners
-    document.getElementById('settingsCloseBtn')?.addEventListener('click', closeModal);
-    document.getElementById('settingsFooterCloseBtn')?.addEventListener('click', closeModal);
-    document.getElementById('settingsModalBackdrop')?.addEventListener('click', closeModal);
-
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
-        const modal = document.getElementById('settingsModal');
-        if (modal && !modal.hidden) {
-          e.preventDefault();
-          closeModal();
-        }
-      }
-    });
 
     // Font size stepper
     document.getElementById('fontSizeDown')?.addEventListener('click', () => _step(-1));

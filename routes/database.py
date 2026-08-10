@@ -311,17 +311,31 @@ def api_db_tree():
         children.append({'name': 'Schemas', 'type': 'folder', 'children': schema_nodes})
 
         # 3. Extensions
-        sql_ext = "SELECT extname FROM pg_extension ORDER BY extname"
+        sql_ext = """
+        SELECT e.oid, e.extname, e.extversion, n.nspname AS schema_name, e.extrelocatable, obj_description(e.oid, 'pg_extension') AS description
+        FROM pg_extension e
+        LEFT JOIN pg_namespace n ON n.oid = e.extnamespace
+        ORDER BY e.extname
+        """
         ok_e, res_e = run_sql_db(sql_ext, dbname)
-        exts = [r['extname'] for r in res_e['rows']] if ok_e and res_e.get('rows') else []
-        children.append({'name': 'Extensions', 'type': 'folder', 'children': [{'name': e, 'type': 'extension'} for e in exts]})
+        exts = []
+        if ok_e and res_e.get('rows'):
+            for r in res_e['rows']:
+                exts.append({'name': r.get('extname'), 'type': 'extension', '_oid': r.get('oid'), '_version': r.get('extversion'), '_schema': r.get('schema_name')})
+        children.append({'name': 'Extensions', 'type': 'folder', 'children': exts})
 
         # 4. Foreign Data Wrappers
-        sql_fdw = "SELECT fdwname FROM pg_foreign_data_wrapper ORDER BY fdwname"
+        sql_fdw = """
+        SELECT fdw.oid, fdw.fdwname, fdw.fdwhandler::regproc::text AS handler, fdw.fdwvalidator::regproc::text AS validator, fdw.fdwoptions, pg_get_userbyid(fdw.fdwowner) AS owner, obj_description(fdw.oid, 'pg_foreign_data_wrapper') AS description
+        FROM pg_foreign_data_wrapper fdw
+        ORDER BY fdw.fdwname
+        """
         ok_fdw, res_fdw = run_sql_db(sql_fdw, dbname)
-        fdws = [r['fdwname'] for r in res_fdw['rows']] if ok_fdw and res_fdw.get('rows') else []
-        if fdws:
-            children.append({'name': 'Foreign Data Wrappers', 'type': 'folder', 'children': [{'name': fdw, 'type': 'fdw'} for fdw in fdws]})
+        fdws = []
+        if ok_fdw and res_fdw.get('rows'):
+            for r in res_fdw['rows']:
+                fdws.append({'name': r.get('fdwname'), 'type': 'fdw', '_oid': r.get('oid'), '_handler': r.get('handler'), '_validator': r.get('validator')})
+        children.append({'name': 'Foreign Data Wrappers', 'type': 'folder', 'children': fdws})
 
         # 5. Foreign Servers
         sql_srv = "SELECT srvname FROM pg_foreign_server ORDER BY srvname"
@@ -331,11 +345,17 @@ def api_db_tree():
             children.append({'name': 'Foreign Servers', 'type': 'folder', 'children': [{'name': srv, 'type': 'foreign_server'} for srv in srvs]})
 
         # 6. Languages
-        sql_lang = "SELECT lanname FROM pg_language ORDER BY lanname"
+        sql_lang = """
+        SELECT l.oid, l.lanname, l.lanpl, l.lanispl, l.lanpltrusted, l.laninline::regproc::text AS inline_handler, l.lanvalidator::regproc::text AS validator, l.lanowner, pg_get_userbyid(l.lanowner) AS owner, obj_description(l.oid, 'pg_language') AS description
+        FROM pg_language l
+        ORDER BY l.lanname
+        """
         ok_lang, res_lang = run_sql_db(sql_lang, dbname)
-        langs = [r['lanname'] for r in res_lang['rows']] if ok_lang and res_lang.get('rows') else []
-        if langs:
-            children.append({'name': 'Languages', 'type': 'folder', 'children': [{'name': lang, 'type': 'language'} for lang in langs]})
+        langs = []
+        if ok_lang and res_lang.get('rows'):
+            for r in res_lang['rows']:
+                langs.append({'name': r.get('lanname'), 'type': 'language', '_oid': r.get('oid'), '_trusted': r.get('lanpltrusted')})
+        children.append({'name': 'Languages', 'type': 'folder', 'children': langs})
 
         # 7. Publications
         sql_pub = "SELECT pubname FROM pg_publication ORDER BY pubname"
@@ -779,3 +799,98 @@ def api_tablespaces():
     if not ok:
         return jsonify({'status': 'error', 'error': res}), 400
     return jsonify({'status': 'ok', 'tablespaces': res.get('rows', [])})
+
+
+# ─── Extension Definition ──────────────────────────────────────────
+@database_bp.route('/api/extension_def')
+def api_extension_def():
+    dbname = request.args.get('dbname')
+    name = request.args.get('name')
+    if not (dbname and name):
+        return jsonify({'status': 'error', 'error': 'missing parameters (dbname/name)'}), 400
+    try:
+        sql = f"""
+        SELECT e.extname, e.extversion, n.nspname AS schema_name
+        FROM pg_extension e
+        LEFT JOIN pg_namespace n ON n.oid = e.extnamespace
+        WHERE e.extname = '{esc(name)}'
+        """
+        ok, res = run_sql_db(sql, dbname)
+        if ok and res.get('rows'):
+            r = res['rows'][0]
+            extname = r.get('extname') or name
+            extver = r.get('extversion')
+            schema = r.get('schema_name')
+            ddl = f'CREATE EXTENSION IF NOT EXISTS "{extname}"'
+            if schema:
+                ddl += f' WITH SCHEMA "{schema}"'
+            if extver:
+                ddl += f" VERSION '{extver}'"
+            ddl += ';\n'
+        else:
+            ddl = f'CREATE EXTENSION IF NOT EXISTS "{name}";\n'
+        return jsonify({'status': 'ok', 'definition': ddl})
+    except Exception as exc:
+        return jsonify({'status': 'error', 'error': str(exc)}), 500
+
+
+# ─── FDW Definition ───────────────────────────────────────────────
+@database_bp.route('/api/fdw_def')
+def api_fdw_def():
+    dbname = request.args.get('dbname')
+    name = request.args.get('name')
+    if not (dbname and name):
+        return jsonify({'status': 'error', 'error': 'missing parameters (dbname/name)'}), 400
+    try:
+        sql = f"""
+        SELECT fdw.fdwname, fdw.fdwhandler::regproc::text AS handler, fdw.fdwvalidator::regproc::text AS validator, fdw.fdwoptions
+        FROM pg_foreign_data_wrapper fdw
+        WHERE fdw.fdwname = '{esc(name)}'
+        """
+        ok, res = run_sql_db(sql, dbname)
+        if ok and res.get('rows'):
+            r = res['rows'][0]
+            fdwname = r.get('fdwname') or name
+            handler = r.get('handler')
+            validator = r.get('validator')
+            options = r.get('fdwoptions')
+            ddl = f'CREATE FOREIGN DATA WRAPPER "{fdwname}"'
+            if handler and handler != '-' and handler != '0':
+                ddl += f' HANDLER {handler}'
+            if validator and validator != '-' and validator != '0':
+                ddl += f' VALIDATOR {validator}'
+            if options:
+                ddl += f" OPTIONS ({', '.join(options)})"
+            ddl += ';\n'
+        else:
+            ddl = f'CREATE FOREIGN DATA WRAPPER "{name}";\n'
+        return jsonify({'status': 'ok', 'definition': ddl})
+    except Exception as exc:
+        return jsonify({'status': 'error', 'error': str(exc)}), 500
+
+
+# ─── Language Definition ──────────────────────────────────────────
+@database_bp.route('/api/language_def')
+def api_language_def():
+    dbname = request.args.get('dbname')
+    name = request.args.get('name')
+    if not (dbname and name):
+        return jsonify({'status': 'error', 'error': 'missing parameters (dbname/name)'}), 400
+    try:
+        sql = f"""
+        SELECT l.lanname, l.lanpltrusted
+        FROM pg_language l
+        WHERE l.lanname = '{esc(name)}'
+        """
+        ok, res = run_sql_db(sql, dbname)
+        if ok and res.get('rows'):
+            r = res['rows'][0]
+            lanname = r.get('lanname') or name
+            trusted = r.get('lanpltrusted')
+            trust_str = ' TRUSTED' if trusted else ''
+            ddl = f'CREATE{trust_str} PROCEDURAL LANGUAGE "{lanname}";\n'
+        else:
+            ddl = f'CREATE PROCEDURAL LANGUAGE "{name}";\n'
+        return jsonify({'status': 'ok', 'definition': ddl})
+    except Exception as exc:
+        return jsonify({'status': 'error', 'error': str(exc)}), 500

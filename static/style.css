@@ -1662,18 +1662,18 @@ mark.tree-match {
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   7. COMMAND PALETTE MODAL
+   7. COMMAND PALETTE ROLL-DOWN DROPDOWN
 ═══════════════════════════════════════════════════════════════ */
 .palette-overlay {
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 10vh;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 520px;
+  max-width: 90vw;
   z-index: 1000;
   opacity: 0;
-  transition: opacity var(--transition-fast);
+  transition: opacity 150ms ease;
   pointer-events: none;
 }
 .palette-overlay.palette--open {
@@ -1681,22 +1681,22 @@ mark.tree-match {
   pointer-events: auto;
 }
 .palette-backdrop {
-  position: absolute;
+  position: fixed;
   top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(2px);
+  background: transparent;
+  z-index: 999;
 }
 .palette-box {
   position: relative;
   width: 100%;
-  max-width: 580px;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  z-index: 1000;
 }
 .palette-input-row, .palette-search-row {
   display: flex;

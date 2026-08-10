@@ -22,12 +22,29 @@
       <span class="titlebar-subtitle">Modern Database Workspace</span>
     </div>
   </div>
-  <div class="titlebar-center">
+  <div class="titlebar-center" style="position: relative;">
     <button id="commandPaletteBtn" class="command-palette-trigger" title="Command Palette (Ctrl+Shift+P)">
       <i data-lucide="terminal"></i>
       <span>NexusDB Studio</span>
       <kbd>Ctrl+Shift+P</kbd>
     </button>
+    <!-- Command Palette Roll-down Dropdown -->
+    <div id="commandPalette" class="palette-overlay" hidden role="dialog" aria-label="Command Palette" aria-modal="true">
+      <div class="palette-backdrop"></div>
+      <div class="palette-box">
+        <div class="palette-input-row">
+          <i data-lucide="terminal" class="palette-input-icon"></i>
+          <input id="paletteInput" class="palette-input" type="text"
+            placeholder="Type a command or search tables&#8230;" autocomplete="off" spellcheck="false">
+        </div>
+        <ul id="paletteList" class="palette-list" role="listbox"></ul>
+        <div class="palette-footer">
+          <span><kbd>&uarr;&darr;</kbd> navigate</span>
+          <span><kbd>Enter</kbd> run</span>
+          <span><kbd>Esc</kbd> close</span>
+        </div>
+      </div>
+    </div>
   </div>
   <div class="titlebar-right">
     <button id="titlebarCopilotBtn" class="titlebar-icon-btn" title="Toggle AI Assistant">
@@ -195,13 +212,109 @@
         <span>ACTIVE QUERIES</span>
         <button id="refreshActiveQueriesBtn" class="icon-btn" title="Refresh active queries"><i data-lucide="refresh-cw"></i></button>
       </div>
-      <div id="activeQueriesBody" class="active-queries-body"><div class="tree-hint">No data.</div></div>
       <div class="panel-section-header"><span>TABLE SIZES</span></div>
       <div id="tableSizesBody" class="admin-stats-body"><div class="tree-hint">Connect to see table sizes.</div></div>
     </section>
 
+    <!-- Settings Panel -->
+    <section id="sidebarPanel-settings" class="sidebar-panel" hidden>
+      <div class="panel-header">
+        <span class="panel-title">SETTINGS</span>
+        <div class="panel-actions">
+          <button class="icon-btn" title="Reset settings to defaults" onclick="Settings.reset()">
+            <i data-lucide="rotate-ccw"></i>
+          </button>
+        </div>
+      </div>
+      <div class="sidebar-settings-body" style="padding: 14px; overflow-y: auto; flex: 1;">
+        <div class="settings-group">
+          <div class="settings-group-title">Editor</div>
+          <label class="settings-row">
+            <span class="settings-label">Font Size</span>
+            <div class="settings-control">
+              <button class="settings-stepper" id="fontSizeDown">-</button>
+              <span id="fontSizeVal" class="settings-num">14</span>
+              <button class="settings-stepper" id="fontSizeUp">+</button>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Word Wrap</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingWordWrap" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Minimap</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingMinimap" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Line Numbers</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingLineNumbers" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Ligatures</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingLigatures" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+        </div>
+        <div class="settings-group">
+          <div class="settings-group-title">Connection</div>
+          <label class="settings-row">
+            <span class="settings-label">Auto-reconnect</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingAutoReconnect" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Query Timeout (s)</span>
+            <div class="settings-control">
+              <input type="number" id="settingQueryTimeout" class="settings-input-num form-input" value="30" min="5" max="600" style="width:60px">
+            </div>
+          </label>
+        </div>
+        <div class="settings-group">
+          <div class="settings-group-title">Appearance</div>
+          <label class="settings-row">
+            <span class="settings-label">Show AI Assistant</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingShowCopilot" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Compact Tree</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingCompactTree">
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+        </div>
+      </div>
     </section>
-
   </aside>
 
   <div id="resizeHandle" class="resize-handle" title="Drag to resize sidebar"></div>
@@ -456,144 +569,9 @@
   </div>
 </footer>
 
-<!-- ══ Overlays & Command Palette ══════════════════════════════ -->
+<!-- ══ Overlays ════════════════════════════════════════════════ -->
 <div id="ctxMenu" class="context-menu" style="display:none" role="menu"></div>
 <div id="notificationsContainer" class="notifications-container" aria-live="polite"></div>
-
-<!-- Command Palette -->
-<div id="commandPalette" class="palette-overlay" hidden role="dialog" aria-label="Command Palette" aria-modal="true">
-  <div class="palette-backdrop"></div>
-  <div class="palette-box">
-    <div class="palette-input-row">
-      <i data-lucide="terminal" class="palette-input-icon"></i>
-      <input id="paletteInput" class="palette-input" type="text"
-        placeholder="Type a command or search tables&#8230;" autocomplete="off" spellcheck="false">
-    </div>
-    <ul id="paletteList" class="palette-list" role="listbox"></ul>
-    <div class="palette-footer">
-      <span><kbd>&uarr;&darr;</kbd> navigate</span>
-      <span><kbd>Enter</kbd> run</span>
-      <span><kbd>Esc</kbd> close</span>
-    </div>
-  </div>
-</div>
-
-<!-- Settings Modal Overlay -->
-<div id="settingsModal" class="modal-overlay" hidden role="dialog" aria-label="Settings" aria-modal="true">
-  <div id="settingsModalBackdrop" class="modal-backdrop"></div>
-  <div class="modal-box settings-modal-box">
-    <div class="modal-hdr">
-      <div class="modal-hdr-title-wrap">
-        <i data-lucide="settings" class="modal-hdr-icon"></i>
-        <div>
-          <span class="modal-ttl">Settings</span>
-          <span class="modal-sub">Configure NexusDB Studio</span>
-        </div>
-      </div>
-      <button id="settingsCloseBtn" class="icon-btn" title="Close Settings (Esc)">
-        <i data-lucide="x"></i>
-      </button>
-    </div>
-
-    <div class="modal-bdy settings-modal-bdy">
-      <div class="settings-body">
-        <div class="settings-group">
-          <div class="settings-group-title">Editor</div>
-          <label class="settings-row">
-            <span class="settings-label">Font Size</span>
-            <div class="settings-control">
-              <button class="settings-stepper" id="fontSizeDown">-</button>
-              <span id="fontSizeVal" class="settings-num">14</span>
-              <button class="settings-stepper" id="fontSizeUp">+</button>
-            </div>
-          </label>
-          <label class="settings-row">
-            <span class="settings-label">Word Wrap</span>
-            <div class="settings-control">
-              <label class="toggle-switch">
-                <input type="checkbox" id="settingWordWrap" checked>
-                <span class="toggle-track"></span>
-              </label>
-            </div>
-          </label>
-          <label class="settings-row">
-            <span class="settings-label">Minimap</span>
-            <div class="settings-control">
-              <label class="toggle-switch">
-                <input type="checkbox" id="settingMinimap" checked>
-                <span class="toggle-track"></span>
-              </label>
-            </div>
-          </label>
-          <label class="settings-row">
-            <span class="settings-label">Line Numbers</span>
-            <div class="settings-control">
-              <label class="toggle-switch">
-                <input type="checkbox" id="settingLineNumbers" checked>
-                <span class="toggle-track"></span>
-              </label>
-            </div>
-          </label>
-          <label class="settings-row">
-            <span class="settings-label">Ligatures</span>
-            <div class="settings-control">
-              <label class="toggle-switch">
-                <input type="checkbox" id="settingLigatures" checked>
-                <span class="toggle-track"></span>
-              </label>
-            </div>
-          </label>
-        </div>
-        <div class="settings-group">
-          <div class="settings-group-title">Connection</div>
-          <label class="settings-row">
-            <span class="settings-label">Auto-reconnect</span>
-            <div class="settings-control">
-              <label class="toggle-switch">
-                <input type="checkbox" id="settingAutoReconnect" checked>
-                <span class="toggle-track"></span>
-              </label>
-            </div>
-          </label>
-          <label class="settings-row">
-            <span class="settings-label">Query Timeout (s)</span>
-            <div class="settings-control">
-              <input type="number" id="settingQueryTimeout" class="settings-input-num form-input" value="30" min="5" max="600" style="width:60px">
-            </div>
-          </label>
-        </div>
-        <div class="settings-group">
-          <div class="settings-group-title">Appearance</div>
-          <label class="settings-row">
-            <span class="settings-label">Show AI Assistant</span>
-            <div class="settings-control">
-              <label class="toggle-switch">
-                <input type="checkbox" id="settingShowCopilot" checked>
-                <span class="toggle-track"></span>
-              </label>
-            </div>
-          </label>
-          <label class="settings-row">
-            <span class="settings-label">Compact Tree</span>
-            <div class="settings-control">
-              <label class="toggle-switch">
-                <input type="checkbox" id="settingCompactTree">
-                <span class="toggle-track"></span>
-              </label>
-            </div>
-          </label>
-        </div>
-      </div>
-    </div>
-
-    <div class="modal-ftr settings-modal-ftr">
-      <button class="btn btn-ghost btn-sm" onclick="Settings.reset()">
-        <i data-lucide="rotate-ccw"></i> Reset
-      </button>
-      <button id="settingsFooterCloseBtn" class="btn btn-primary btn-sm">Close</button>
-    </div>
-  </div>
-</div>
 
 <!-- Procedure / Function modal -->
 <div id="procModal" class="modal-overlay" hidden>

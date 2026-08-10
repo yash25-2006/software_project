@@ -73,7 +73,22 @@ const CommandPalette = (() => {
     _input = document.getElementById('paletteInput');
     _list  = document.getElementById('paletteList');
 
-    _el.querySelector('.palette-backdrop').addEventListener('click', close);
+    const backdrop = _el.querySelector('.palette-backdrop');
+    if (backdrop) backdrop.addEventListener('click', close);
+
+    const triggerBtn = document.getElementById('commandPaletteBtn');
+    if (triggerBtn) {
+      triggerBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        toggle();
+      });
+    }
+
+    document.addEventListener('click', e => {
+      if (_open && !_el.contains(e.target) && !triggerBtn?.contains(e.target)) {
+        close();
+      }
+    });
 
     _input.addEventListener('input', () => _filter(_input.value));
     _input.addEventListener('keydown', _onKey);
@@ -178,7 +193,14 @@ const CommandPalette = (() => {
     }
   });
 
-  return { register, registerProvider, open, close, toggle };
+  /* ── Auto-initialize on load ─────────────────────── */
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', _ensure);
+  } else {
+    _ensure();
+  }
+
+  return { register, registerProvider, open, close, toggle, init: _ensure };
 })();
 
 window.CommandPalette = CommandPalette;

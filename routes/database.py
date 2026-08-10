@@ -171,81 +171,142 @@ def api_db_tree():
         """
         ok, res = run_sql_db(sql_schemas, dbname)
         schema_nodes = []
-        if ok and res.get('rows'):
-            for row in res['rows']:
-                schema = row.get('nspname') or list(row.values())[0]
-                escaped_schema = "'" + esc(schema) + "'"
-                schema_node = {'name': schema, 'type': 'schema', 'children': []}
+        target_schemas = [row.get('nspname') or list(row.values())[0] for row in res['rows']] if (ok and res.get('rows')) else ['public']
 
-                # Tables
-                sql_tbl = f"SELECT table_name FROM information_schema.tables WHERE table_schema = {escaped_schema} AND table_type='BASE TABLE' ORDER BY table_name"
-                ok_t, res_t = run_sql_db(sql_tbl, dbname)
-                tables = [r['table_name'] for r in res_t['rows']] if ok_t and res_t.get('rows') else []
-                schema_node['children'].append({'name': 'Tables', 'type': 'folder', 'children': [{'name': t, 'type': 'table', 'children': None} for t in tables]})
+        for schema in target_schemas:
+            escaped_schema = "'" + esc(schema) + "'"
+            schema_node = {'name': schema, 'type': 'schema', 'children': []}
 
-                # Foreign Tables
-                sql_ft = f"SELECT table_name FROM information_schema.tables WHERE table_schema = {escaped_schema} AND table_type='FOREIGN' ORDER BY table_name"
-                ok_ft, res_ft = run_sql_db(sql_ft, dbname)
-                ftables = [r['table_name'] for r in res_ft['rows']] if ok_ft and res_ft.get('rows') else []
-                if ftables:
-                    schema_node['children'].append({'name': 'Foreign Tables', 'type': 'folder', 'children': [{'name': ft, 'type': 'table'} for ft in ftables]})
+            # 1. Aggregates
+            sql_agg = f"SELECT a.aggfnoid::regprocedure::text AS aggname FROM pg_aggregate a JOIN pg_proc p ON a.aggfnoid = p.oid JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = {escaped_schema} ORDER BY aggname"
+            ok_agg, res_agg = run_sql_db(sql_agg, dbname)
+            aggs = [r['aggname'] for r in res_agg['rows']] if ok_agg and res_agg.get('rows') else []
+            schema_node['children'].append({'name': 'Aggregates', 'type': 'folder', 'children': [{'name': a, 'type': 'function'} for a in aggs]})
 
-                # Views
-                sql_v = f"SELECT table_name FROM information_schema.views WHERE table_schema = {escaped_schema} ORDER BY table_name"
-                ok_v, res_v = run_sql_db(sql_v, dbname)
-                views = [r['table_name'] for r in res_v['rows']] if ok_v and res_v.get('rows') else []
-                schema_node['children'].append({'name': 'Views', 'type': 'folder', 'children': [{'name': v, 'type': 'view'} for v in views]})
+            # 2. Collations
+            sql_coll = f"SELECT c.collname FROM pg_collation c JOIN pg_namespace n ON c.collnamespace = n.oid WHERE n.nspname = {escaped_schema} ORDER BY c.collname"
+            ok_coll, res_coll = run_sql_db(sql_coll, dbname)
+            colls = [r['collname'] for r in res_coll['rows']] if ok_coll and res_coll.get('rows') else []
+            schema_node['children'].append({'name': 'Collations', 'type': 'folder', 'children': [{'name': c, 'type': 'type'} for c in colls]})
 
-                # Materialized Views
-                sql_mv = f"SELECT matviewname FROM pg_matviews WHERE schemaname = {escaped_schema} ORDER BY matviewname"
-                ok_mv, res_mv = run_sql_db(sql_mv, dbname)
-                mviews = [r['matviewname'] for r in res_mv['rows']] if ok_mv and res_mv.get('rows') else []
-                if mviews:
-                    schema_node['children'].append({'name': 'Materialized Views', 'type': 'folder', 'children': [{'name': mv, 'type': 'view'} for mv in mviews]})
+            # 3. Domains
+            sql_dom = f"SELECT domain_name FROM information_schema.domains WHERE domain_schema = {escaped_schema} ORDER BY domain_name"
+            ok_dm, res_dm = run_sql_db(sql_dom, dbname)
+            doms = [r['domain_name'] for r in res_dm['rows']] if ok_dm and res_dm.get('rows') else []
+            schema_node['children'].append({'name': 'Domains', 'type': 'folder', 'children': [{'name': dm, 'type': 'domain'} for dm in doms]})
 
-                # Sequences
-                sql_seq = f"SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = {escaped_schema} ORDER BY sequence_name"
-                ok_seq, res_seq = run_sql_db(sql_seq, dbname)
-                seqs = [r['sequence_name'] for r in res_seq['rows']] if ok_seq and res_seq.get('rows') else []
-                schema_node['children'].append({'name': 'Sequences', 'type': 'folder', 'children': [{'name': s, 'type': 'sequence'} for s in seqs]})
+            # 4. FTS Configurations
+            sql_ftsc = f"SELECT cfgname FROM pg_ts_config c JOIN pg_namespace n ON c.cfgnamespace = n.oid WHERE n.nspname = {escaped_schema} ORDER BY cfgname"
+            ok_ftsc, res_ftsc = run_sql_db(sql_ftsc, dbname)
+            ftscs = [r['cfgname'] for r in res_ftsc['rows']] if ok_ftsc and res_ftsc.get('rows') else []
+            schema_node['children'].append({'name': 'FTS Configurations', 'type': 'folder', 'children': [{'name': fc, 'type': 'type'} for fc in ftscs]})
 
-                # Functions & Procedures (including function overloading signatures)
-                sql_proc = f"SELECT p.oid, p.proname, p.prokind, pg_get_function_identity_arguments(p.oid) as args FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = {escaped_schema} ORDER BY p.proname, p.oid"
-                ok_p, res_p = run_sql_db(sql_proc, dbname)
-                fns, procs = [], []
-                if ok_p and res_p.get('rows'):
-                    for pr in res_p['rows']:
-                        nm = pr.get('proname') or list(pr.values())[0]
-                        kd = pr.get('prokind') if 'prokind' in pr else None
-                        oid = pr.get('oid')
-                        args = pr.get('args') or ''
-                        disp = f"{nm}({args})"
-                        obj = {'name': disp, 'type': 'procedure' if kd == 'p' else 'function', '_oid': oid, '_base': nm, '_args': args, '_schema': schema}
-                        if kd == 'p': procs.append(obj)
-                        else: fns.append(obj)
-                schema_node['children'].append({'name': 'Functions', 'type': 'folder', 'children': fns})
-                schema_node['children'].append({'name': 'Procedures', 'type': 'folder', 'children': procs})
+            # 5. FTS Dictionaries
+            sql_ftsd = f"SELECT dictname FROM pg_ts_dict d JOIN pg_namespace n ON d.dictnamespace = n.oid WHERE n.nspname = {escaped_schema} ORDER BY dictname"
+            ok_ftsd, res_ftsd = run_sql_db(sql_ftsd, dbname)
+            ftsds = [r['dictname'] for r in res_ftsd['rows']] if ok_ftsd and res_ftsd.get('rows') else []
+            schema_node['children'].append({'name': 'FTS Dictionaries', 'type': 'folder', 'children': [{'name': fd, 'type': 'type'} for fd in ftsds]})
 
-                # Triggers
-                sql_trig = f"SELECT DISTINCT trigger_name FROM information_schema.triggers WHERE trigger_schema = {escaped_schema} ORDER BY trigger_name"
-                ok_tr, res_tr = run_sql_db(sql_trig, dbname)
-                trigs = [r['trigger_name'] for r in res_tr['rows']] if ok_tr and res_tr.get('rows') else []
-                schema_node['children'].append({'name': 'Triggers', 'type': 'folder', 'children': [{'name': tr, 'type': 'trigger'} for tr in trigs]})
+            # 6. FTS Parsers
+            sql_ftsp = f"SELECT prsname FROM pg_ts_parser p JOIN pg_namespace n ON p.prsnamespace = n.oid WHERE n.nspname = {escaped_schema} ORDER BY prsname"
+            ok_ftsp, res_ftsp = run_sql_db(sql_ftsp, dbname)
+            ftsps = [r['prsname'] for r in res_ftsp['rows']] if ok_ftsp and res_ftsp.get('rows') else []
+            schema_node['children'].append({'name': 'FTS Parsers', 'type': 'folder', 'children': [{'name': fp, 'type': 'type'} for fp in ftsps]})
 
-                # Types & Domains
-                sql_type = f"SELECT typname FROM pg_type t JOIN pg_namespace n ON t.typnamespace = n.oid WHERE n.nspname = {escaped_schema} AND typtype IN ('e','c','r') ORDER BY typname"
-                ok_tp, res_tp = run_sql_db(sql_type, dbname)
-                types = [r['typname'] for r in res_tp['rows']] if ok_tp and res_tp.get('rows') else []
-                if types:
-                    schema_node['children'].append({'name': 'Types', 'type': 'folder', 'children': [{'name': tp, 'type': 'type'} for tp in types]})
+            # 7. FTS Templates
+            sql_ftst = f"SELECT tmplname FROM pg_ts_template t JOIN pg_namespace n ON t.tmplnamespace = n.oid WHERE n.nspname = {escaped_schema} ORDER BY tmplname"
+            ok_ftst, res_ftst = run_sql_db(sql_ftst, dbname)
+            ftsts = [r['tmplname'] for r in res_ftst['rows']] if ok_ftst and res_ftst.get('rows') else []
+            schema_node['children'].append({'name': 'FTS Templates', 'type': 'folder', 'children': [{'name': ft, 'type': 'type'} for ft in ftsts]})
 
-                sql_dom = f"SELECT domain_name FROM information_schema.domains WHERE domain_schema = {escaped_schema} ORDER BY domain_name"
-                ok_dm, res_dm = run_sql_db(sql_dom, dbname)
-                doms = [r['domain_name'] for r in res_dm['rows']] if ok_dm and res_dm.get('rows') else []
-                if doms:
-                    schema_node['children'].append({'name': 'Domains', 'type': 'folder', 'children': [{'name': dm, 'type': 'domain'} for dm in doms]})
+            # 8. Foreign Tables
+            sql_ft = f"SELECT table_name FROM information_schema.tables WHERE table_schema = {escaped_schema} AND table_type='FOREIGN' ORDER BY table_name"
+            ok_ft, res_ft = run_sql_db(sql_ft, dbname)
+            ftables = [r['table_name'] for r in res_ft['rows']] if ok_ft and res_ft.get('rows') else []
+            schema_node['children'].append({'name': 'Foreign Tables', 'type': 'folder', 'children': [{'name': ft, 'type': 'table'} for ft in ftables]})
 
-                schema_nodes.append(schema_node)
+            # 9. Functions (excluding aggregates, procedures, and trigger functions)
+            sql_func = f"""
+            SELECT p.oid, p.proname, pg_get_function_identity_arguments(p.oid) as args
+            FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid
+            WHERE n.nspname = {escaped_schema} AND p.prokind NOT IN ('a','p')
+            AND pg_get_function_result(p.oid) != 'trigger'
+            ORDER BY p.proname, p.oid
+            """
+            ok_func, res_func = run_sql_db(sql_func, dbname)
+            fns = []
+            if ok_func and res_func.get('rows'):
+                for pr in res_func['rows']:
+                    nm = pr.get('proname') or list(pr.values())[0]
+                    oid = pr.get('oid')
+                    args = pr.get('args') or ''
+                    disp = f"{nm}({args})"
+                    fns.append({'name': disp, 'type': 'function', '_oid': oid, '_base': nm, '_args': args, '_schema': schema})
+            schema_node['children'].append({'name': 'Functions', 'type': 'folder', 'children': fns})
+
+            # 10. Materialized Views
+            sql_mv = f"SELECT matviewname FROM pg_matviews WHERE schemaname = {escaped_schema} ORDER BY matviewname"
+            ok_mv, res_mv = run_sql_db(sql_mv, dbname)
+            mviews = [r['matviewname'] for r in res_mv['rows']] if ok_mv and res_mv.get('rows') else []
+            schema_node['children'].append({'name': 'Materialized Views', 'type': 'folder', 'children': [{'name': mv, 'type': 'view', 'children': None} for mv in mviews]})
+
+            # 11. Operators
+            sql_opr = f"SELECT o.oprname || '(' || pg_catalog.format_type(o.oprleft, NULL) || ',' || pg_catalog.format_type(o.oprright, NULL) || ')' AS oprdisp FROM pg_operator o JOIN pg_namespace n ON o.oprnamespace = n.oid WHERE n.nspname = {escaped_schema} ORDER BY oprdisp"
+            ok_opr, res_opr = run_sql_db(sql_opr, dbname)
+            oprs = [r['oprdisp'] for r in res_opr['rows']] if ok_opr and res_opr.get('rows') else []
+            schema_node['children'].append({'name': 'Operators', 'type': 'folder', 'children': [{'name': op, 'type': 'function'} for op in oprs]})
+
+            # 12. Procedures
+            sql_proc = f"SELECT p.oid, p.proname, pg_get_function_identity_arguments(p.oid) as args FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = {escaped_schema} AND p.prokind = 'p' ORDER BY p.proname, p.oid"
+            ok_p, res_p = run_sql_db(sql_proc, dbname)
+            procs = []
+            if ok_p and res_p.get('rows'):
+                for pr in res_p['rows']:
+                    nm = pr.get('proname') or list(pr.values())[0]
+                    oid = pr.get('oid')
+                    args = pr.get('args') or ''
+                    disp = f"{nm}({args})"
+                    procs.append({'name': disp, 'type': 'procedure', '_oid': oid, '_base': nm, '_args': args, '_schema': schema})
+            schema_node['children'].append({'name': 'Procedures', 'type': 'folder', 'children': procs})
+
+            # 13. Sequences
+            sql_seq = f"SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = {escaped_schema} ORDER BY sequence_name"
+            ok_seq, res_seq = run_sql_db(sql_seq, dbname)
+            seqs = [r['sequence_name'] for r in res_seq['rows']] if ok_seq and res_seq.get('rows') else []
+            schema_node['children'].append({'name': 'Sequences', 'type': 'folder', 'children': [{'name': s, 'type': 'sequence'} for s in seqs]})
+
+            # 14. Tables
+            sql_tbl = f"SELECT table_name FROM information_schema.tables WHERE table_schema = {escaped_schema} AND table_type='BASE TABLE' ORDER BY table_name"
+            ok_t, res_t = run_sql_db(sql_tbl, dbname)
+            tables = [r['table_name'] for r in res_t['rows']] if ok_t and res_t.get('rows') else []
+            schema_node['children'].append({'name': 'Tables', 'type': 'folder', 'children': [{'name': t, 'type': 'table', 'children': None} for t in tables]})
+
+            # 15. Trigger Functions
+            sql_trigfn = f"SELECT p.oid, p.proname, pg_get_function_identity_arguments(p.oid) as args FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = {escaped_schema} AND pg_get_function_result(p.oid) = 'trigger' ORDER BY p.proname, p.oid"
+            ok_tf, res_tf = run_sql_db(sql_trigfn, dbname)
+            trigfns = []
+            if ok_tf and res_tf.get('rows'):
+                for pr in res_tf['rows']:
+                    nm = pr.get('proname') or list(pr.values())[0]
+                    oid = pr.get('oid')
+                    args = pr.get('args') or ''
+                    disp = f"{nm}({args})"
+                    trigfns.append({'name': disp, 'type': 'function', '_oid': oid, '_base': nm, '_args': args, '_schema': schema})
+            schema_node['children'].append({'name': 'Trigger Functions', 'type': 'folder', 'children': trigfns})
+
+            # 16. Types
+            sql_type = f"SELECT typname FROM pg_type t JOIN pg_namespace n ON t.typnamespace = n.oid WHERE n.nspname = {escaped_schema} AND typtype IN ('e','c','r') ORDER BY typname"
+            ok_tp, res_tp = run_sql_db(sql_type, dbname)
+            types = [r['typname'] for r in res_tp['rows']] if ok_tp and res_tp.get('rows') else []
+            schema_node['children'].append({'name': 'Types', 'type': 'folder', 'children': [{'name': tp, 'type': 'type'} for tp in types]})
+
+            # 17. Views
+            sql_v = f"SELECT table_name FROM information_schema.views WHERE table_schema = {escaped_schema} ORDER BY table_name"
+            ok_v, res_v = run_sql_db(sql_v, dbname)
+            views = [r['table_name'] for r in res_v['rows']] if ok_v and res_v.get('rows') else []
+            schema_node['children'].append({'name': 'Views', 'type': 'folder', 'children': [{'name': v, 'type': 'view', 'children': None} for v in views]})
+
+            schema_nodes.append(schema_node)
 
         children.append({'name': 'Schemas', 'type': 'folder', 'children': schema_nodes})
 

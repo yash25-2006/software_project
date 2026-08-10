@@ -11,6 +11,12 @@ def index():
     return render_template('index.html')
 
 
+@core_bp.route('/login-group-roles')
+def login_group_roles():
+    return render_template('login-group-roles.html')
+
+
+
 @core_bp.route('/connect', methods=['POST'])
 @core_bp.route('/api/connect', methods=['POST'])
 def connect():

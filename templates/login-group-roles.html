@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PostgreSQL Management UI - Login/Group Roles</title>
+  <link rel="stylesheet" href="/static/login-group-roles.css">
+</head>
+<body>
+
+  <!-- App Header Bar -->
+  <header class="app-header">
+    <div class="brand-title">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/>
+      </svg>
+      <span>PostgreSQL 18 Management UI</span>
+    </div>
+    <div class="app-status">
+      <span class="status-dot"></span>
+      <span id="conn-status-label">Connected to PostgreSQL 18.0 (localhost:5432)</span>
+    </div>
+  </header>
+
+  <!-- Main App Layout -->
+  <div class="app-layout">
+    
+    <!-- Object Explorer Sidebar -->
+    <aside class="explorer-sidebar">
+      <div class="sidebar-header">
+        <span class="sidebar-title">Object Explorer</span>
+      </div>
+
+      <!-- Filter / Search Box -->
+      <div class="filter-container">
+        <div class="filter-input-wrapper">
+          <svg viewBox="0 0 16 16">
+            <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z"/>
+          </svg>
+          <input type="text" id="role-search" class="filter-input" placeholder="Search roles..." autocomplete="off">
+        </div>
+      </div>
+
+      <!-- Object Explorer Tree View -->
+      <div class="tree-container" id="tree-container">
+        <ul class="tree-root">
+          
+          <!-- Level 1: Servers (1) -->
+          <li class="tree-node">
+            <div class="tree-row" data-node-id="node-servers">
+              <span class="caret expanded" id="caret-node-servers">▶</span>
+              <span class="node-icon">
+                <svg viewBox="0 0 16 16" fill="#4ec9b0">
+                  <path d="M1.5 2A1.5 1.5 0 0 0 0 3.5v2A1.5 1.5 0 0 0 1.5 7h13A1.5 1.5 0 0 0 16 5.5v-2A1.5 1.5 0 0 0 14.5 2h-13zM1 3.5a.5.5 0 0 1 .5-.5h13a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-2zM1.5 9A1.5 1.5 0 0 0 0 10.5v2A1.5 1.5 0 0 0 1.5 14h13a1.5 1.5 0 0 0 1.5-1.5v-2A1.5 1.5 0 0 0 14.5 9h-13zM1 10.5a.5.5 0 0 1 .5-.5h13a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-2z"/>
+                </svg>
+              </span>
+              <span class="node-label">Servers</span>
+              <span class="node-badge">(1)</span>
+            </div>
+
+            <!-- Level 2: PostgreSQL 18 -->
+            <ul class="tree-children expanded" id="children-node-servers">
+              <li class="tree-node">
+                <div class="tree-row" data-node-id="node-pg18">
+                  <span class="caret expanded" id="caret-node-pg18">▶</span>
+                  <span class="node-icon">
+                    <svg viewBox="0 0 16 16" fill="#336791">
+                      <path d="M13 2H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V3a1 1 0 0 0-1-1zM3 1h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z"/>
+                    </svg>
+                  </span>
+                  <span class="node-label">PostgreSQL 18</span>
+                </div>
+
+                <!-- Level 3: Databases (1) & Login/Group Roles (17) -->
+                <ul class="tree-children expanded" id="children-node-pg18">
+                  
+                  <!-- Databases (1) - Untouched existing module -->
+                  <li class="tree-node">
+                    <div class="tree-row" data-node-id="node-databases">
+                      <span class="caret" id="caret-node-databases">▶</span>
+                      <span class="node-icon">
+                        <svg viewBox="0 0 16 16" fill="#e5c07b">
+                          <path d="M12 2C6.48 2 2 3.34 2 5v6c0 1.66 4.48 3 10 3s10-1.34 10-3V5c0-1.66-4.48-3-10-3zm0 2c4.42 0 8 .89 8 2s-3.58 2-8 2-8-.89-8-2 3.58-2 8-2z"/>
+                        </svg>
+                      </span>
+                      <span class="node-label">Databases</span>
+                      <span class="node-badge">(1)</span>
+                    </div>
+                  </li>
+
+                  <!-- Login/Group Roles (17) - Active Module -->
+                  <li class="tree-node">
+                    <div class="tree-row" data-node-id="node-login-roles">
+                      <span class="caret expanded" id="caret-node-login-roles">▶</span>
+                      <span class="node-icon">
+                        <svg viewBox="0 0 16 16" fill="#d19a66">
+                          <path d="M7 14s-1 0-1-1 1-4 5-4 5 3 5 4-1 1-1 1H7zm4-6a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-5.784 6A2.238 2.238 0 0 1 5 13c0-1.355.68-2.75 1.936-3.72A6.325 6.325 0 0 0 5 9c-4 0-5 3-5 4s1 1 1 1h5.216zM4.5 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/>
+                        </svg>
+                      </span>
+                      <span class="node-label">Login/Group Roles</span>
+                      <span class="node-badge" id="roles-count">(17)</span>
+                    </div>
+
+                    <!-- Level 4: 17 Roles dynamically rendered here -->
+                    <ul class="tree-children expanded" id="children-node-login-roles">
+                      <!-- Rendered by login-group-roles.js -->
+                    </ul>
+                  </li>
+
+                </ul>
+              </li>
+            </ul>
+          </li>
+
+        </ul>
+      </div>
+    </aside>
+
+    <!-- Main Content / Role Detail Panel -->
+    <main class="main-content">
+      
+      <!-- Detail Header Bar -->
+      <div class="content-header">
+        <div>
+          <div class="breadcrumb-path">
+            <span>Servers</span>
+            <span>&gt;</span>
+            <span>PostgreSQL 18</span>
+            <span>&gt;</span>
+            <span>Login/Group Roles</span>
+            <span>&gt;</span>
+            <span class="current" id="detail-role-name">postgres</span>
+          </div>
+          <div class="role-title-row">
+            <h1 class="role-title" id="detail-role-title">Role Properties</h1>
+            <span class="role-type-tag login" id="detail-role-type-tag">Login Role</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="tabs-bar">
+        <button class="tab-btn active" data-tab="properties">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M0 2a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2zm2-1a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1H2z"/>
+            <path d="M3 4h10v1H3V4zm0 3h10v1H3V7zm0 3h7v1H3v-1z"/>
+          </svg>
+          <span>Properties</span>
+        </button>
+        <button class="tab-btn" data-tab="sql">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M14 1a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h12zM2 0a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V2a2 2 0 0 0-2-2H2z"/>
+            <path d="M4.854 4.146a.5.5 0 0 1 0 .708L2.707 7l2.147 2.146a.5.5 0 0 1-.708.708l-2.5-2.5a.5.5 0 0 1 0-.708l2.5-2.5a.5.5 0 0 1 .708 0zm6.292 0a.5.5 0 0 0 0 .708L13.293 7l-2.147 2.146a.5.5 0 0 0 .708.708l2.5-2.5a.5.5 0 0 0 0-.708l-2.5-2.5a.5.5 0 0 0-.708 0z"/>
+          </svg>
+          <span>SQL</span>
+        </button>
+      </div>
+
+      <!-- Tab Content Area -->
+      <div class="tab-content-container">
+        
+        <!-- Properties Tab -->
+        <div class="tab-pane active" id="tab-properties">
+          
+          <!-- General Properties -->
+          <div class="section-box">
+            <div class="section-title">General</div>
+            <table class="prop-table">
+              <tbody>
+                <tr>
+                  <th>Role Name</th>
+                  <td id="prop-name">postgres</td>
+                </tr>
+                <tr>
+                  <th>Role Type</th>
+                  <td id="prop-type">Login Role</td>
+                </tr>
+                <tr>
+                  <th>Description</th>
+                  <td id="prop-description">Default PostgreSQL administrative superuser login role.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Role Privileges -->
+          <div class="section-box">
+            <div class="section-title">Privileges & Role Options</div>
+            <table class="prop-table">
+              <tbody>
+                <tr>
+                  <th>Can Login</th>
+                  <td id="prop-can-login"><span class="badge badge-yes">✓ Yes</span></td>
+                </tr>
+                <tr>
+                  <th>Superuser</th>
+                  <td id="prop-superuser"><span class="badge badge-yes">✓ Yes</span></td>
+                </tr>
+                <tr>
+                  <th>Create Role</th>
+                  <td id="prop-create-role"><span class="badge badge-yes">✓ Yes</span></td>
+                </tr>
+                <tr>
+                  <th>Create Database</th>
+                  <td id="prop-create-db"><span class="badge badge-yes">✓ Yes</span></td>
+                </tr>
+                <tr>
+                  <th>Replication</th>
+                  <td id="prop-replication"><span class="badge badge-yes">✓ Yes</span></td>
+                </tr>
+                <tr>
+                  <th>Bypass RLS</th>
+                  <td id="prop-bypass-rls"><span class="badge badge-yes">✓ Yes</span></td>
+                </tr>
+                <tr>
+                  <th>Connection Limit</th>
+                  <td id="prop-conn-limit">-1 (Unlimited)</td>
+                </tr>
+                <tr>
+                  <th>Valid Until</th>
+                  <td id="prop-valid-until">infinity</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+        </div>
+
+        <!-- SQL Tab -->
+        <div class="tab-pane" id="tab-sql">
+          <div class="section-box">
+            <div class="section-title">Generated DDL SQL</div>
+            <div style="padding: 12px;">
+              <pre class="sql-code-block" id="sql-code">-- Loading SQL...</pre>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Empty Selection State (Hidden when role selected) -->
+      <div class="empty-state" id="empty-state" style="display: none;">
+        <svg viewBox="0 0 16 16">
+          <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/>
+          <path d="M5.255 5.786a.237.237 0 0 0 .241.247h.825c.138 0 .248-.113.266-.25.09-.656.54-1.134 1.342-1.134.686 0 1.276.343 1.276.99 0 .616-.48.972-1.04 1.4-.737.56-1.127 1.077-1.066 1.83.003.04.015.08.036.115l.006.01a.237.237 0 0 0 .204.117h.93c.125 0 .23-.095.244-.22.062-.562.378-.85.922-1.25.68-.49 1.43-.98 1.43-2.02 0-1.57-1.29-2.22-2.58-2.22-1.39 0-2.57.8-2.61 2.22zM8 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/>
+        </svg>
+        <p>Select a Login/Group Role from the Object Explorer to view properties.</p>
+      </div>
+
+    </main>
+  </div>
+
+  <script src="/static/js/login-group-roles.js"></script>
+</body>
+</html>

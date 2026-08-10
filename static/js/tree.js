@@ -561,8 +561,23 @@ const ObjectTree = (() => {
     childWrap.appendChild(dbFolder);
 
     // Login/Group Roles folder (lazy)
-    childWrap.appendChild(_makeLazyFolder('Login/Group Roles', 'bi-people-fill', 'tree-icon-role',
-      async (wrap) => _loadRoles(wrap)));
+    const rolesFolder = _makeLazyFolder('Login/Group Roles', 'bi-people-fill', 'tree-icon-role',
+      async (wrap) => _loadRoles(wrap));
+    const rolesLabel = rolesFolder.querySelector('.label-row');
+    if (rolesLabel) {
+      rolesLabel.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        _showCtxMenu(e.pageX, e.pageY, [
+          { label: 'Open Login/Group Roles UI…', icon: 'bi-person-badge', fn: () => window.open('/login-group-roles', '_blank') },
+          { sep: true },
+          { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => {
+            rolesFolder._loaded = false; rolesFolder.classList.remove('expanded'); rolesLabel.click();
+          }},
+        ]);
+      });
+    }
+    childWrap.appendChild(rolesFolder);
+
 
     // Tablespaces folder (lazy)
     childWrap.appendChild(_makeLazyFolder('Tablespaces', 'bi-device-hdd', 'tree-icon-tablespace',
@@ -620,12 +635,27 @@ const ObjectTree = (() => {
         wrap.innerHTML = '<div class="tree-loading-line" style="color:var(--text-muted)">—</div>'; return;
       }
       r.roles.forEach(role => {
-        wrap.appendChild(_leafNode(role.name, role.canLogin ? 'login-role' : 'group-role', null));
+        const leaf = _leafNode(role.name, role.canLogin ? 'login-role' : 'group-role', null);
+        const label = leaf.querySelector('.label-row');
+        if (label) {
+          label.addEventListener('contextmenu', e => {
+            e.preventDefault();
+            _showCtxMenu(e.pageX, e.pageY, [
+              { label: `Properties (${role.name})…`, icon: 'bi-person-badge', fn: () => window.open('/login-group-roles', '_blank') },
+              { label: 'Generate DDL SQL', icon: 'bi-code-square', fn: () => window.open('/login-group-roles', '_blank') },
+            ]);
+          });
+          label.addEventListener('dblclick', () => {
+            window.open('/login-group-roles', '_blank');
+          });
+        }
+        wrap.appendChild(leaf);
       });
     } catch (_) {
       wrap.innerHTML = '<div class="tree-loading-line" style="color:var(--text-muted)">—</div>';
     }
   }
+
 
   async function _loadTablespaces(wrap) {
     try {

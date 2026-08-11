@@ -1,0 +1,180 @@
+<!-- ── Main Workspace ───────────────────────────────────── -->
+<main id="workspace" class="workspace">
+
+  <!-- Tab Bar -->
+  <div id="tabBar" class="tab-bar">
+    <button id="queryTab" class="tab active" title="Primary SQL editor">
+      <i data-lucide="database" class="tab-icon"></i>
+      <span class="tab-label">query.sql</span>
+    </button>
+    <div id="workspaceDocTabs" class="tab-doc-tabs"></div>
+    <button id="profileTab" class="tab" title="AI Assistant — Connect &amp; configure">
+      <i data-lucide="sparkles" class="tab-icon"></i>
+      <span class="tab-label">AI Assistant</span>
+    </button>
+    <div class="tab-spacer"></div>
+    <button id="workspaceDocActionBtn" class="btn btn-xs btn-primary tab-action-btn" hidden>
+      <i data-lucide="check-check"></i> Insert SQL
+    </button>
+    <button id="newTabBtn" class="tab-new-btn" title="New SQL Tab (Ctrl+N)">
+      <i data-lucide="plus"></i>
+    </button>
+  </div>
+
+  <!-- Breadcrumb -->
+  <div class="breadcrumb-bar">
+    <span class="bc-segment"><i data-lucide="database" style="width:14px;height:14px"></i></span>
+    <span class="bc-sep"><i data-lucide="chevron-right" style="width:12px;height:12px"></i></span>
+    <span id="bcDb" class="bc-segment">no database</span>
+  </div>
+
+  <!-- SQL Workspace -->
+  <div id="sqlWorkspace" class="sql-workspace">
+    <div id="editorArea" class="editor-area">
+      <div id="editorToolbar" class="editor-toolbar">
+        <div class="toolbar-left">
+          <button id="execBtn" class="btn btn-primary btn-sm" title="Run Query (F5 / Ctrl+Enter)">
+            <i data-lucide="play"></i> Run
+          </button>
+          <button id="runSelectionBtn" class="btn btn-secondary btn-sm" title="Run Selection (F8)">
+            <i data-lucide="circle-play"></i> Selection
+          </button>
+          <div class="toolbar-sep"></div>
+          <button id="explainBtn" class="btn btn-secondary btn-sm" title="Explain (Ctrl+Shift+E)">
+            <i data-lucide="git-branch"></i> Explain
+          </button>
+          <button id="explainAnalyzeBtn" class="btn btn-secondary btn-sm" title="Explain Analyze">
+            <i data-lucide="chart-no-axes-combined"></i> Analyze
+          </button>
+          <div class="toolbar-sep"></div>
+          <button id="formatBtn" class="btn btn-secondary btn-sm" title="Format SQL (Ctrl+Shift+F)">
+            <i data-lucide="align-left"></i> Format
+          </button>
+        </div>
+        <div class="toolbar-right">
+          <span id="statusRows" class="toolbar-stat"></span>
+          <span id="statusQueryTime" class="toolbar-stat"></span>
+        </div>
+      </div>
+      <div id="editor" class="editor-mount"></div>
+    </div>
+
+    <div id="bottomResizeHandle" class="bottom-resize-handle"></div>
+
+    <div id="resultPanel" class="result-panel">
+      <div class="result-tabs">
+        <button class="result-tab active" data-result-tab="grid"><i data-lucide="table" style="width:14px"></i> Results</button>
+        <button class="result-tab" data-result-tab="messages"><i data-lucide="message-square" style="width:14px"></i> Messages</button>
+        <button class="result-tab" data-result-tab="explain"><i data-lucide="git-branch" style="width:14px"></i> Explain</button>
+        <button class="result-tab" data-result-tab="history"><i data-lucide="clock" style="width:14px"></i> Logs</button>
+      </div>
+      <div id="resultViews" class="result-views">
+        <div id="gridContainer" data-result-view="grid" class="result-view active">
+          <div class="grid-empty">
+            <i data-lucide="database" style="width:36px;height:36px;color:var(--accent-blue)"></i>
+            <span>Run a query to see results.</span>
+          </div>
+        </div>
+        <div id="messagesOutput" data-result-view="messages" class="result-view messages-view">
+          <div class="grid-empty">
+            <i data-lucide="message-square" style="width:36px;height:36px;color:var(--text-muted)"></i>
+            <span>Messages will appear here.</span>
+          </div>
+        </div>
+        <div id="explainContainer" data-result-view="explain" class="result-view">
+          <div class="grid-empty">
+            <i data-lucide="git-branch" style="width:36px;height:36px;color:var(--text-muted)"></i>
+            <span>Run EXPLAIN to see the query plan.</span>
+          </div>
+        </div>
+        <div id="historyTabView" data-result-view="history" class="result-view">
+          <div id="historyTabList" class="history-panel-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Profile / AI Assistant Configuration Page -->
+  <div id="profileWorkspace" class="profile-workspace" hidden style="display:none">
+    <div class="profile-container">
+      <!-- Top Header Card -->
+      <div class="gh-hero">
+        <div class="gh-hero-icon"><i data-lucide="sparkles"></i></div>
+        <div class="gh-hero-text">
+          <h1 class="gh-hero-title">NexusDB AI Assistant</h1>
+          <p class="gh-hero-sub">AI-powered SQL generation &amp; explanation inside NexusDB Studio</p>
+        </div>
+        <span id="ghHeroBadge" class="copilot-badge copilot-badge--offline">offline</span>
+      </div>
+
+      <!-- Main Authentication Card -->
+      <div id="profileLoginCard" class="gh-card">
+        <div class="gh-card-head">
+          <div class="gh-card-icon"><i data-lucide="github"></i></div>
+          <div>
+            <h2 id="profileLoginHeadline" class="gh-card-title">GitHub Authentication</h2>
+            <p id="profileLoginSummary" class="gh-card-desc">Connect your GitHub account to enable AI Assistant features.</p>
+          </div>
+        </div>
+
+        <p class="gh-auth-intro">Authenticate using GitHub Device Flow.</p>
+
+        <!-- Device code display -->
+        <div id="profileDeviceCodeWrap" class="gh-device-wrap" hidden>
+          <div class="gh-device-inner">
+            <span class="gh-device-label">One-time code:</span>
+            <code id="profileDeviceCode" class="gh-device-code">——————</code>
+            <button class="btn btn-xs btn-ghost gh-copy-btn"
+              onclick="navigator.clipboard?.writeText(document.getElementById('profileDeviceCode').textContent.replace('Device code: ','')).then(()=>Notify.success('Code copied!'))">
+              <i data-lucide="copy"></i> Copy
+            </button>
+          </div>
+          <p class="gh-device-hint">Go to <strong>github.com/login/device</strong> and enter this code</p>
+        </div>
+
+        <p id="profileLoginState" class="gh-notice"></p>
+
+        <div class="gh-actions">
+          <button id="profileLoginBtn" class="btn btn-primary">
+            <i data-lucide="github"></i> Sign in with GitHub
+          </button>
+          <button id="profileOpenDeviceBtn" class="btn btn-secondary" hidden>
+            <i data-lucide="external-link"></i> Open GitHub Device Login
+          </button>
+          <button id="profileCheckLoginBtn" class="btn btn-secondary" hidden>
+            <i data-lucide="refresh-cw"></i> Check Status
+          </button>
+          <button id="profileCancelLoginBtn" class="btn btn-ghost" hidden>
+            <i data-lucide="x"></i> Cancel
+          </button>
+          <button id="profileLogoutBtn" class="btn btn-ghost" hidden>
+            <i data-lucide="log-out"></i> Sign Out
+          </button>
+        </div>
+      </div>
+
+      <!-- Authentication Status Card -->
+      <div class="gh-card">
+        <div class="gh-card-head">
+          <h2 class="gh-card-title">AI Assistant Status</h2>
+          <button class="icon-btn" style="margin-left:auto" title="Refresh" onclick="CopilotPanel.refreshStatus()"><i data-lucide="refresh-cw"></i></button>
+        </div>
+        <table class="admin-stats-table">
+          <tr><td>Status</td><td><span id="profileAvailability">—</span></td></tr>
+          <tr><td>Model</td><td><span id="profileModel">—</span></td></tr>
+          <tr><td>Database</td><td><span id="profileDatabase">—</span></td></tr>
+          <tr><td>Account</td><td><span id="profileAccount">—</span></td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Workspace -->
+  <div id="adminWorkspace" class="admin-workspace" hidden>
+    <div class="admin-scroll">
+      <h2 class="admin-title"><i data-lucide="server"></i> Server Overview</h2>
+      <div id="adminFullStats"></div>
+    </div>
+  </div>
+
+</main>

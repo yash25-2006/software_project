@@ -1,0 +1,156 @@
+<!-- ══ Overlays & Command Palette ══════════════════════════════ -->
+<div id="ctxMenu" class="context-menu" style="display:none" role="menu"></div>
+<div id="notificationsContainer" class="notifications-container" aria-live="polite"></div>
+
+<!-- Command Palette -->
+<div id="commandPalette" class="palette-overlay" hidden role="dialog" aria-label="Command Palette" aria-modal="true">
+  <div class="palette-backdrop"></div>
+  <div class="palette-box">
+    <div class="palette-input-row">
+      <i data-lucide="terminal" class="palette-input-icon"></i>
+      <input id="paletteInput" class="palette-input" type="text"
+        placeholder="Type a command or search tables&#8230;" autocomplete="off" spellcheck="false">
+    </div>
+    <ul id="paletteList" class="palette-list" role="listbox"></ul>
+    <div class="palette-footer">
+      <span><kbd>&uarr;&darr;</kbd> navigate</span>
+      <span><kbd>Enter</kbd> run</span>
+      <span><kbd>Esc</kbd> close</span>
+    </div>
+  </div>
+</div>
+
+<!-- Settings Modal Overlay -->
+<div id="settingsModal" class="modal-overlay" hidden role="dialog" aria-label="Settings" aria-modal="true">
+  <div id="settingsModalBackdrop" class="modal-backdrop"></div>
+  <div class="modal-box settings-modal-box">
+    <div class="modal-hdr">
+      <div class="modal-hdr-title-wrap">
+        <i data-lucide="settings" class="modal-hdr-icon"></i>
+        <div>
+          <span class="modal-ttl">Settings</span>
+          <span class="modal-sub">Configure NexusDB Studio</span>
+        </div>
+      </div>
+      <button id="settingsCloseBtn" class="icon-btn" title="Close Settings (Esc)">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+
+    <div class="modal-bdy settings-modal-bdy">
+      <div class="settings-body">
+        <div class="settings-group">
+          <div class="settings-group-title">Editor</div>
+          <label class="settings-row">
+            <span class="settings-label">Font Size</span>
+            <div class="settings-control">
+              <button class="settings-stepper" id="fontSizeDown">-</button>
+              <span id="fontSizeVal" class="settings-num">14</span>
+              <button class="settings-stepper" id="fontSizeUp">+</button>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Word Wrap</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingWordWrap" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Minimap</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingMinimap" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Line Numbers</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingLineNumbers" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Ligatures</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingLigatures" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+        </div>
+        <div class="settings-group">
+          <div class="settings-group-title">Connection</div>
+          <label class="settings-row">
+            <span class="settings-label">Auto-reconnect</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingAutoReconnect" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Query Timeout (s)</span>
+            <div class="settings-control">
+              <input type="number" id="settingQueryTimeout" class="settings-input-num form-input" value="30" min="5" max="600" style="width:60px">
+            </div>
+          </label>
+        </div>
+        <div class="settings-group">
+          <div class="settings-group-title">Appearance</div>
+          <label class="settings-row">
+            <span class="settings-label">Show AI Assistant</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingShowCopilot" checked>
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+          <label class="settings-row">
+            <span class="settings-label">Compact Tree</span>
+            <div class="settings-control">
+              <label class="toggle-switch">
+                <input type="checkbox" id="settingCompactTree">
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-ftr settings-modal-ftr">
+      <button class="btn btn-ghost btn-sm" onclick="Settings.reset()">
+        <i data-lucide="rotate-ccw"></i> Reset
+      </button>
+      <button id="settingsFooterCloseBtn" class="btn btn-primary btn-sm">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Procedure / Function modal -->
+<div id="procModal" class="modal-overlay" hidden>
+  <div class="modal-box">
+    <div class="modal-hdr">
+      <span id="procModalTitle" class="modal-ttl">Procedure Editor</span>
+      <button class="icon-btn" onclick="document.getElementById('procModal').hidden=true"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-bdy">
+      <input id="procDbName" class="form-input" placeholder="Database">
+      <textarea id="procEditor" class="form-input form-textarea" rows="14"></textarea>
+    </div>
+    <div class="modal-ftr">
+      <button class="btn btn-ghost" onclick="document.getElementById('procModal').hidden=true">Close</button>
+      <button id="procSaveBtn" class="btn btn-primary"><i data-lucide="check"></i> Save</button>
+    </div>
+  </div>
+</div>

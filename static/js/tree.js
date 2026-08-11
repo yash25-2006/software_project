@@ -120,16 +120,45 @@ const ObjectTree = (() => {
       });
     }
 
-    if (clearBtn) {
-      clearBtn.addEventListener('click', () => {
-        if (filterInput) {
-          filterInput.value = '';
-          filterInput.focus();
-        }
-        clearBtn.style.display = 'none';
-        _filterTree('');
-      });
-    }
+    // Delegated contextmenu listener on tree container for bulletproof right-click handling
+    _container.addEventListener('contextmenu', e => {
+      const row = e.target.closest('.label-row');
+      const node = e.target.closest('.tree-node');
+      if (!row || !node) return;
+
+      const nodeType = node.dataset.type;
+
+      if (nodeType === 'server') {
+        e.preventDefault();
+        e.stopPropagation();
+
+        _selectNode(row, node, true);
+
+        const isConn = node.classList.contains('sv-connected');
+        const sv = node._svData || {
+          id: node.dataset.serverId || '',
+          label: node.dataset.name || 'localhost:5432',
+          host: node.dataset.host || 'localhost',
+          port: parseInt(node.dataset.port || 5432, 10),
+          user: node.dataset.user || 'postgres',
+          dbname: node.dataset.dbname || 'postgres'
+        };
+
+        _showCtxMenu(e.pageX, e.pageY, [
+          { label: 'Register', icon: 'bi-plus-circle', fn: () => Servers.openModal(sv) },
+          { sep: true },
+          { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: async () => {
+              node._loaded = false;
+              node.classList.remove('expanded');
+              _expandedPaths.delete(node.dataset.name);
+              await load();
+            }
+          },
+          { label: 'Properties', icon: 'bi-info-circle', fn: () => Servers.openProperties(sv, isConn) },
+        ]);
+        return;
+      }
+    });
   }
 
   function _bindKeyboardNavigation() {
@@ -441,7 +470,12 @@ const ObjectTree = (() => {
     el.className = 'tree-node';
     el.dataset.type      = 'server';
     el.dataset.serverId  = sv.id || '';
-    el.dataset.name      = sv.label || `${sv.host}:${sv.port || 5432}`;
+    el.dataset.name      = sv.label || `${sv.host || 'localhost'}:${sv.port || 5432}`;
+    el.dataset.host      = sv.host || 'localhost';
+    el.dataset.port      = String(sv.port || 5432);
+    el.dataset.user      = sv.user || sv.username || 'postgres';
+    el.dataset.dbname    = sv.dbname || sv.database || 'postgres';
+    el._svData           = sv;
     const connected = !!sessionCfg;
 
     const label = document.createElement('div');
@@ -1310,8 +1344,11 @@ const ObjectTree = (() => {
   function _showCtxMenu(x, y, items) {
     const menu = document.getElementById('ctxMenu');
     if (!menu) return;
+    menu.className = 'context-menu ctx-menu';
     menu.innerHTML = '';
     menu.style.display = 'block';
+    menu.style.zIndex = '99999';
+    menu.removeAttribute('hidden');
 
     items.forEach(item => {
       if (item.sep) {

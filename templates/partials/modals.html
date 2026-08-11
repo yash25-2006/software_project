@@ -154,3 +154,236 @@
     </div>
   </div>
 </div>
+
+<!-- Register Server Modal (pgAdmin 4 Fidelity) -->
+<div id="serverModal" class="modal-overlay" hidden role="dialog" aria-label="Register - Server" aria-modal="true">
+  <div class="modal-backdrop" onclick="Servers.closeModal()"></div>
+  <div class="modal-box pgadmin-dialog" style="max-width: 640px; width: 92vw;">
+    <!-- Dialog Title Bar -->
+    <div class="modal-hdr">
+      <div class="modal-hdr-title-wrap">
+        <i data-lucide="server" class="modal-hdr-icon"></i>
+        <span class="modal-ttl">Register - Server</span>
+      </div>
+      <button class="icon-btn" onclick="Servers.closeModal()" title="Close"><i data-lucide="x"></i></button>
+    </div>
+
+    <!-- Dialog Nav Tabs -->
+    <div class="dialog-tabs-bar">
+      <button class="dialog-tab-btn active" data-tab="general" onclick="Servers.switchTab('general')">General</button>
+      <button class="dialog-tab-btn" data-tab="connection" onclick="Servers.switchTab('connection')">Connection</button>
+      <button class="dialog-tab-btn" data-tab="parameters" onclick="Servers.switchTab('parameters')">Parameters</button>
+      <button class="dialog-tab-btn" data-tab="sshtunnel" onclick="Servers.switchTab('sshtunnel')">SSH Tunnel</button>
+      <button class="dialog-tab-btn" data-tab="advanced" onclick="Servers.switchTab('advanced')">Advanced</button>
+      <button class="dialog-tab-btn" data-tab="postsql" onclick="Servers.switchTab('postsql')">Post Connection SQL</button>
+      <button class="dialog-tab-btn" data-tab="tags" onclick="Servers.switchTab('tags')">Tags</button>
+    </div>
+
+    <!-- Dialog Body / Tab Panels -->
+    <div class="modal-bdy dialog-body" style="padding: 16px; min-height: 300px; max-height: 60vh; overflow-y: auto;">
+      
+      <!-- Tab 1: General -->
+      <div id="tabPanel-general" class="dialog-tab-panel">
+        <div class="dialog-form-row">
+          <label class="dialog-label required">Name</label>
+          <input id="serverFormName" type="text" class="form-input" placeholder="e.g. PostgreSQL 18" value="localhost:5432" autocomplete="off">
+        </div>
+        <div class="dialog-form-row" style="margin-top: 10px;">
+          <label class="dialog-label">Server group</label>
+          <select id="serverFormGroup" class="form-input">
+            <option value="Servers" selected>Servers</option>
+            <option value="Production">Production</option>
+            <option value="Development">Development</option>
+          </select>
+        </div>
+        <div class="dialog-form-row-2" style="margin-top: 10px;">
+          <div style="flex: 1;">
+            <label class="dialog-label">Background</label>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <input id="serverFormBgColor" type="color" class="form-color-picker" value="#181b21">
+              <input id="serverFormBgHex" type="text" class="form-input form-input-sm" value="#181b21" style="width: 90px;">
+            </div>
+          </div>
+          <div style="flex: 1;">
+            <label class="dialog-label">Foreground</label>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <input id="serverFormFgColor" type="color" class="form-color-picker" value="#ffffff">
+              <input id="serverFormFgHex" type="text" class="form-input form-input-sm" value="#ffffff" style="width: 90px;">
+            </div>
+          </div>
+        </div>
+        <div class="dialog-form-row" style="margin-top: 12px;">
+          <label class="checkbox-label" style="font-size: 12px; font-weight: 500;">
+            <input id="serverFormConnectNow" type="checkbox" checked> Connect now?
+          </label>
+        </div>
+        <div class="dialog-form-row" style="margin-top: 10px;">
+          <label class="dialog-label">Comments</label>
+          <textarea id="serverFormComments" class="form-input form-textarea" rows="3" placeholder="Optional notes about this server connection…"></textarea>
+        </div>
+      </div>
+
+      <!-- Tab 2: Connection -->
+      <div id="tabPanel-connection" class="dialog-tab-panel" hidden>
+        <div class="dialog-form-row-2">
+          <div style="flex: 3;">
+            <label class="dialog-label required">Host name/address</label>
+            <input id="serverFormHost" type="text" class="form-input" placeholder="localhost" value="localhost" autocomplete="off">
+          </div>
+          <div style="flex: 1;">
+            <label class="dialog-label required">Port</label>
+            <input id="serverFormPort" type="number" class="form-input" placeholder="5432" value="5432">
+          </div>
+        </div>
+        <div class="dialog-form-row" style="margin-top: 10px;">
+          <label class="dialog-label">Maintenance database</label>
+          <input id="serverFormDb" type="text" class="form-input" placeholder="postgres" value="postgres">
+        </div>
+        <div class="dialog-form-row" style="margin-top: 10px;">
+          <label class="dialog-label">Username</label>
+          <input id="serverFormUser" type="text" class="form-input" placeholder="postgres" value="postgres">
+        </div>
+        <div class="dialog-form-row" style="margin-top: 10px;">
+          <label class="dialog-label">Password</label>
+          <input id="serverFormPassword" type="password" class="form-input" placeholder="••••••••" autocomplete="new-password">
+        </div>
+        <div class="dialog-form-row" style="margin-top: 10px;">
+          <label class="checkbox-label" style="font-size: 12px; font-weight: 500;">
+            <input id="serverFormSavePassword" type="checkbox" checked> Save password?
+          </label>
+        </div>
+        <div class="dialog-form-row" style="margin-top: 10px;">
+          <label class="dialog-label">SSL Mode</label>
+          <select id="serverFormSslMode" class="form-input">
+            <option value="prefer" selected>prefer</option>
+            <option value="disable">disable</option>
+            <option value="allow">allow</option>
+            <option value="require">require</option>
+            <option value="verify-ca">verify-ca</option>
+            <option value="verify-full">verify-full</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Tab 3: Parameters -->
+      <div id="tabPanel-parameters" class="dialog-tab-panel" hidden>
+        <div class="dialog-form-row">
+          <label class="dialog-label">Application name</label>
+          <input id="serverFormAppName" type="text" class="form-input" value="NexusDB Studio">
+        </div>
+        <div class="dialog-form-row" style="margin-top: 10px;">
+          <label class="dialog-label">Connect timeout (seconds)</label>
+          <input id="serverFormTimeout" type="number" class="form-input" value="10" min="1" max="300">
+        </div>
+      </div>
+
+      <!-- Tab 4: SSH Tunnel -->
+      <div id="tabPanel-sshtunnel" class="dialog-tab-panel" hidden>
+        <div class="dialog-form-row">
+          <label class="checkbox-label" style="font-size: 12px; font-weight: 500;">
+            <input id="serverFormUseSsh" type="checkbox"> Use SSH tunneling
+          </label>
+        </div>
+        <div class="dialog-form-row-2" style="margin-top: 10px;">
+          <div style="flex: 3;">
+            <label class="dialog-label">Tunnel host</label>
+            <input id="serverFormSshHost" type="text" class="form-input" placeholder="e.g. ssh.example.com">
+          </div>
+          <div style="flex: 1;">
+            <label class="dialog-label">Port</label>
+            <input id="serverFormSshPort" type="number" class="form-input" value="22">
+          </div>
+        </div>
+        <div class="dialog-form-row" style="margin-top: 10px;">
+          <label class="dialog-label">Username</label>
+          <input id="serverFormSshUser" type="text" class="form-input" placeholder="ssh-user">
+        </div>
+      </div>
+
+      <!-- Tab 5: Advanced -->
+      <div id="tabPanel-advanced" class="dialog-tab-panel" hidden>
+        <div class="dialog-form-row">
+          <label class="dialog-label">DB restriction</label>
+          <input id="serverFormDbRestrict" type="text" class="form-input" placeholder="e.g. postgres, app_db">
+        </div>
+        <div class="dialog-form-row" style="margin-top: 10px;">
+          <label class="dialog-label">Password exec command</label>
+          <input id="serverFormPassExec" type="text" class="form-input" placeholder="e.g. aws rds generate-db-auth-token ...">
+        </div>
+      </div>
+
+      <!-- Tab 6: Post Connection SQL -->
+      <div id="tabPanel-postsql" class="dialog-tab-panel" hidden>
+        <div class="dialog-form-row">
+          <label class="dialog-label">Post connection SQL query</label>
+          <textarea id="serverFormPostSql" class="form-input form-textarea" rows="5" placeholder="e.g. SET search_path TO public;"></textarea>
+        </div>
+      </div>
+
+      <!-- Tab 7: Tags -->
+      <div id="tabPanel-tags" class="dialog-tab-panel" hidden>
+        <div class="dialog-form-row">
+          <label class="dialog-label">Tags (comma-separated)</label>
+          <input id="serverFormTags" type="text" class="form-input" placeholder="e.g. production, primary, v18">
+        </div>
+      </div>
+
+      <!-- Validation Error Banner inside Dialog -->
+      <div id="serverFormErrorBanner" class="dialog-error-banner" hidden>
+        <i data-lucide="alert-circle" style="width:16px;height:16px;flex-shrink:0;"></i>
+        <span id="serverFormErrorText">'Name' cannot be empty.</span>
+      </div>
+
+    </div>
+
+    <!-- Bottom Action Bar -->
+    <div class="modal-ftr dialog-action-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; border-top: 1px solid var(--border);">
+      <div style="display: flex; gap: 8px;">
+        <button class="btn btn-ghost btn-sm icon-btn" title="Information" onclick="Notify.info('Register - Server Configuration')">
+          <i data-lucide="info"></i>
+        </button>
+        <button class="btn btn-ghost btn-sm icon-btn" title="Help" onclick="Notify.info('Enter PostgreSQL server name and connection credentials.')">
+          <i data-lucide="help-circle"></i>
+        </button>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <button class="btn btn-ghost btn-sm" onclick="Servers.closeModal()">Close</button>
+        <button class="btn btn-secondary btn-sm" onclick="Servers.resetModal()">Reset</button>
+        <button id="serverFormSaveBtn" class="btn btn-primary btn-sm" onclick="Servers.submitModal()">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Server Properties Modal -->
+<div id="serverPropsModal" class="modal-overlay" hidden role="dialog" aria-label="Server Properties" aria-modal="true">
+  <div class="modal-backdrop" onclick="document.getElementById('serverPropsModal').hidden=true"></div>
+  <div class="modal-box" style="max-width: 440px;">
+    <div class="modal-hdr">
+      <div class="modal-hdr-title-wrap">
+        <i data-lucide="info" class="modal-hdr-icon"></i>
+        <div>
+          <span class="modal-ttl">Server Properties</span>
+          <span id="serverPropsSubtitle" class="modal-sub">localhost:5432</span>
+        </div>
+      </div>
+      <button class="icon-btn" onclick="document.getElementById('serverPropsModal').hidden=true"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-bdy" style="padding: 16px;">
+      <table class="data-table" style="width: 100%; font-size: 12px;">
+        <tbody>
+          <tr><td style="font-weight: 600; width: 130px;">Server Name</td><td id="propServerName">localhost:5432</td></tr>
+          <tr><td style="font-weight: 600;">Host</td><td id="propServerHost">localhost</td></tr>
+          <tr><td style="font-weight: 600;">Port</td><td id="propServerPort">5432</td></tr>
+          <tr><td style="font-weight: 600;">Maintenance DB</td><td id="propServerDb">postgres</td></tr>
+          <tr><td style="font-weight: 600;">Username</td><td id="propServerUser">postgres</td></tr>
+          <tr><td style="font-weight: 600;">Status</td><td id="propServerStatus">🟢 Connected</td></tr>
+          <tr><td style="font-weight: 600;">Server Type</td><td>PostgreSQL 18</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="modal-ftr">
+      <button class="btn btn-primary btn-sm" onclick="document.getElementById('serverPropsModal').hidden=true">Close</button>
+    </div>
+  </div>
+</div>

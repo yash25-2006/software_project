@@ -342,9 +342,12 @@ const Panels = (() => {
       }
     });
 
-    // Profile tab — always visible, toggle active
+    // Profile tab — always visible, toggle active; unhide if previously closed
     const profileTab = document.getElementById('profileTab');
-    if (profileTab) profileTab.classList.toggle('active', page === 'profile');
+    if (profileTab) {
+      if (page === 'profile') profileTab.hidden = false;
+      profileTab.classList.toggle('active', page === 'profile');
+    }
 
     // Query tab active state
     const queryTab = document.getElementById('queryTab');
@@ -466,11 +469,35 @@ const Panels = (() => {
   }
 
   /* ── Bootstrap tabs ──────────────────────────────────────── */
+  let _tabsInitialized = false;
   function initTabs() {
     const queryTab = document.getElementById('queryTab');
-    if (queryTab) queryTab.addEventListener('click', () => activateWorkspaceDocument('query.sql'));
+    if (queryTab && !_tabsInitialized) queryTab.addEventListener('click', () => activateWorkspaceDocument('query.sql'));
     const profileTab = document.getElementById('profileTab');
-    if (profileTab) profileTab.addEventListener('click', () => setWorkspacePage('profile'));
+    if (profileTab) {
+      if (!_tabsInitialized) profileTab.addEventListener('click', () => setWorkspacePage('profile'));
+
+      // Ensure ONLY ONE close (×) button exists on profileTab
+      if (!profileTab.querySelector('.tab-close')) {
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'tab-close';
+        closeBtn.title = 'Close AI Assistant tab';
+        closeBtn.innerHTML = '<i class="bi bi-x-lg"></i>';
+        closeBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          profileTab.hidden = true;
+          setWorkspacePage('sql');
+        });
+        profileTab.appendChild(closeBtn);
+      }
+      // Remove any duplicate close buttons if more than one exists
+      const closeBtns = profileTab.querySelectorAll('.tab-close');
+      for (let i = 1; i < closeBtns.length; i++) {
+        closeBtns[i].remove();
+      }
+    }
+    _tabsInitialized = true;
     _renderTabs();
     _applyDocToEditor(workspaceDocs.get(activeDocId));
     restoreCopilotPanelState();

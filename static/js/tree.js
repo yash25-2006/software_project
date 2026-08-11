@@ -835,6 +835,183 @@ const ObjectTree = (() => {
     }
   }
 
+  /* ── Extension leaf (click/double-click → show DDL) ──── */
+  function _makeExtensionLeaf(item, dbname) {
+    const el = document.createElement('div');
+    el.className = 'tree-node tree-leaf';
+    el.dataset.type   = 'extension';
+    el.dataset.name   = item.name;
+    el.dataset.dbname = dbname;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex  = 0;
+    label.style.cursor = 'pointer';
+
+    const caret  = _mkEl('i', 'bi bi-chevron-right tree-caret');
+    caret.style.visibility = 'hidden';
+    const icon   = _mkEl('i', 'bi bi-puzzle-fill tree-icon tree-icon-extension');
+    const nameEl = _mkEl('span', 'tree-label');
+    nameEl.textContent = item.name;
+    label.append(caret, icon, nameEl);
+    el.appendChild(label);
+
+    const showDef = async () => {
+      _selectNode(label, el);
+      try {
+        const r = await PG.apiGet('/api/extension_def', { dbname, name: item.name });
+        const ddl = r.definition || '';
+        if (r.status === 'ok' && ddl && typeof openWorkspaceDocument === 'function') {
+          openWorkspaceDocument({ id: `ext:${item.name}`, title: `${item.name}.sql`, content: ddl, language: 'sql', readOnly: true, iconClass: 'bi-puzzle-fill' });
+        } else {
+          Notify.info(`Extension "${item.name}" (version: ${item._version || 'unknown'})`);
+        }
+      } catch (e) { Notify.error(String(e)); }
+    };
+
+    label.addEventListener('click', () => _selectNode(label, el));
+    label.addEventListener('dblclick', showDef);
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') showDef(); });
+    label.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      _selectNode(label, el);
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'View Definition', icon: 'bi-code-square', fn: showDef },
+        { sep: true },
+        { label: 'Drop Extension…', icon: 'bi-trash-fill', fn: async () => {
+          if (!confirm(`Drop Extension "${item.name}"?`)) return;
+          let r = await PG.apiPost('/api/run_sql', { sql: `DROP EXTENSION "${item.name}"`, dbname });
+          if (r.status !== 'ok' && r.error && (r.error.includes('depends on') || r.error.includes('dependent'))) {
+            if (confirm(`Extension "${item.name}" has dependencies:\n\n${r.error}\n\nDo you want to DROP with CASCADE?`)) {
+              r = await PG.apiPost('/api/run_sql', { sql: `DROP EXTENSION "${item.name}" CASCADE`, dbname });
+            }
+          }
+          if (r.status === 'ok') { Notify.success(`Dropped extension "${item.name}"`); load(); }
+          else Notify.error(r.error || 'Failed');
+        }},
+      ]);
+    });
+    return el;
+  }
+
+  /* ── FDW leaf ────────────────────────────────────────── */
+  function _makeFdwLeaf(item, dbname) {
+    const el = document.createElement('div');
+    el.className = 'tree-node tree-leaf';
+    el.dataset.type   = 'fdw';
+    el.dataset.name   = item.name;
+    el.dataset.dbname = dbname;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex  = 0;
+    label.style.cursor = 'pointer';
+
+    const caret  = _mkEl('i', 'bi bi-chevron-right tree-caret');
+    caret.style.visibility = 'hidden';
+    const icon   = _mkEl('i', 'bi bi-box-arrow-up-right tree-icon tree-icon-extension');
+    const nameEl = _mkEl('span', 'tree-label');
+    nameEl.textContent = item.name;
+    label.append(caret, icon, nameEl);
+    el.appendChild(label);
+
+    const showDef = async () => {
+      _selectNode(label, el);
+      try {
+        const r = await PG.apiGet('/api/fdw_def', { dbname, name: item.name });
+        const ddl = r.definition || '';
+        if (r.status === 'ok' && ddl && typeof openWorkspaceDocument === 'function') {
+          openWorkspaceDocument({ id: `fdw:${item.name}`, title: `${item.name}.sql`, content: ddl, language: 'sql', readOnly: true, iconClass: 'bi-box-arrow-up-right' });
+        } else {
+          Notify.info(`Foreign Data Wrapper "${item.name}"`);
+        }
+      } catch (e) { Notify.error(String(e)); }
+    };
+
+    label.addEventListener('click', () => _selectNode(label, el));
+    label.addEventListener('dblclick', showDef);
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') showDef(); });
+    label.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      _selectNode(label, el);
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'View Definition', icon: 'bi-code-square', fn: showDef },
+        { sep: true },
+        { label: 'Drop Foreign Data Wrapper…', icon: 'bi-trash-fill', fn: async () => {
+          if (!confirm(`Drop Foreign Data Wrapper "${item.name}"?`)) return;
+          let r = await PG.apiPost('/api/run_sql', { sql: `DROP FOREIGN DATA WRAPPER "${item.name}"`, dbname });
+          if (r.status !== 'ok' && r.error && (r.error.includes('depends on') || r.error.includes('dependent'))) {
+            if (confirm(`FDW "${item.name}" has dependencies:\n\n${r.error}\n\nDo you want to DROP with CASCADE?`)) {
+              r = await PG.apiPost('/api/run_sql', { sql: `DROP FOREIGN DATA WRAPPER "${item.name}" CASCADE`, dbname });
+            }
+          }
+          if (r.status === 'ok') { Notify.success(`Dropped FDW "${item.name}"`); load(); }
+          else Notify.error(r.error || 'Failed');
+        }},
+      ]);
+    });
+    return el;
+  }
+
+  /* ── Language leaf ───────────────────────────────────── */
+  function _makeLanguageLeaf(item, dbname) {
+    const el = document.createElement('div');
+    el.className = 'tree-node tree-leaf';
+    el.dataset.type   = 'language';
+    el.dataset.name   = item.name;
+    el.dataset.dbname = dbname;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex  = 0;
+    label.style.cursor = 'pointer';
+
+    const caret  = _mkEl('i', 'bi bi-chevron-right tree-caret');
+    caret.style.visibility = 'hidden';
+    const icon   = _mkEl('i', 'bi bi-code-slash tree-icon tree-icon-function');
+    const nameEl = _mkEl('span', 'tree-label');
+    nameEl.textContent = item.name;
+    label.append(caret, icon, nameEl);
+    el.appendChild(label);
+
+    const showDef = async () => {
+      _selectNode(label, el);
+      try {
+        const r = await PG.apiGet('/api/language_def', { dbname, name: item.name });
+        const ddl = r.definition || '';
+        if (r.status === 'ok' && ddl && typeof openWorkspaceDocument === 'function') {
+          openWorkspaceDocument({ id: `lang:${item.name}`, title: `${item.name}.sql`, content: ddl, language: 'sql', readOnly: true, iconClass: 'bi-code-slash' });
+        } else {
+          Notify.info(`Language "${item.name}"`);
+        }
+      } catch (e) { Notify.error(String(e)); }
+    };
+
+    label.addEventListener('click', () => _selectNode(label, el));
+    label.addEventListener('dblclick', showDef);
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') showDef(); });
+    label.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      _selectNode(label, el);
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'View Definition', icon: 'bi-code-square', fn: showDef },
+        { sep: true },
+        { label: 'Drop Language…', icon: 'bi-trash-fill', fn: async () => {
+          if (!confirm(`Drop Language "${item.name}"?`)) return;
+          let r = await PG.apiPost('/api/run_sql', { sql: `DROP PROCEDURAL LANGUAGE "${item.name}"`, dbname });
+          if (r.status !== 'ok' && r.error && (r.error.includes('depends on') || r.error.includes('dependent'))) {
+            if (confirm(`Language "${item.name}" has dependencies:\n\n${r.error}\n\nDo you want to DROP with CASCADE?`)) {
+              r = await PG.apiPost('/api/run_sql', { sql: `DROP PROCEDURAL LANGUAGE "${item.name}" CASCADE`, dbname });
+            }
+          }
+          if (r.status === 'ok') { Notify.success(`Dropped Language "${item.name}"`); load(); }
+          else Notify.error(r.error || 'Failed');
+        }},
+      ]);
+    });
+    return el;
+  }
+
   /* ── Generic node factory ────────────────────────────── */
   function _makeNodeFromItem(item, dbname) {
     item._dbname = item._dbname || dbname;
@@ -846,6 +1023,10 @@ const ObjectTree = (() => {
     if (item.type === 'function' || item.type === 'procedure') return _makeFunctionLeaf(item, dbname);
     // Triggers: interactive leaf (shows DDL)
     if (item.type === 'trigger') return _makeTriggerLeaf(item, dbname);
+    // Extensions, FDWs, Languages: interactive leaf (shows DDL)
+    if (item.type === 'extension') return _makeExtensionLeaf(item, dbname);
+    if (item.type === 'fdw')       return _makeFdwLeaf(item, dbname);
+    if (item.type === 'language')  return _makeLanguageLeaf(item, dbname);
     // Fallback leaf
     return _leafNode(item.name, item.type, item);
   }

@@ -21,7 +21,7 @@ const Panels = (() => {
 
   /* ── Sidebar panels ──────────────────────────────────────── */
   const _sidebarPanels = ['connect', 'explorer', 'history', 'search', 'admin', 'settings'];
-  let _activeSidebar   = 'connect';
+  let _activeSidebar   = 'explorer';
 
   /* ── Activity bar init ───────────────────────────────────── */
   function initActivityBar() {

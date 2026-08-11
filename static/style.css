@@ -1862,6 +1862,82 @@ mark.tree-match {
 .settings-modal-bdy {
   padding: 16px;
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   7.6 REGISTER - SERVER DIALOG STYLES
+═══════════════════════════════════════════════════════════════ */
+.dialog-tabs-bar {
+  display: flex;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  padding: 0 8px;
+  gap: 2px;
+}
+.dialog-tab-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 10px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--transition-fast);
+}
+.dialog-tab-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+.dialog-tab-btn.active {
+  color: var(--accent-blue);
+  border-bottom-color: var(--accent-blue);
+  background: var(--bg-panel);
+}
+.dialog-form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dialog-form-row-2 {
+  display: flex;
+  gap: 12px;
+}
+.dialog-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.dialog-label.required::after {
+  content: " *";
+  color: var(--accent-err);
+}
+.form-color-picker {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: transparent;
+  cursor: pointer;
+}
+.dialog-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: var(--r-md);
+  color: #F87171;
+  font-size: 12px;
+  margin-top: 14px;
+}
+.dialog-error-banner[hidden] {
+  display: none !important;
+}
 .modal-ftr {
   height: 50px;
   padding: 0 18px;

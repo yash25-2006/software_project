@@ -320,6 +320,25 @@ const ObjectTree = (() => {
       if (s.status === 'ok') servers = s.servers || [];
     } catch (_) {}
 
+    // Include saved connection profiles if any
+    if (typeof Connections !== 'undefined' && typeof Connections.getAll === 'function') {
+      const savedConns = Connections.getAll() || [];
+      savedConns.forEach(sc => {
+        const label = sc.label || `${sc.host || 'localhost'}:${sc.port || 5432}`;
+        const exists = servers.some(sv => (sv.host === sc.host && String(sv.port || 5432) === String(sc.port || 5432)));
+        if (!exists) {
+          servers.push({
+            id: sc.id || null,
+            label: label,
+            host: sc.host || 'localhost',
+            port: sc.port || 5432,
+            user: sc.username || 'postgres',
+            dbname: sc.database || 'postgres'
+          });
+        }
+      });
+    }
+
     // Get current session connection (if any)
     let sessionCfg = null;
     try {
@@ -332,8 +351,8 @@ const ObjectTree = (() => {
     // ── Build "Servers" root group ──────────────────────
     const serversRoot = _makeGroupNode('Servers', 'bi-server', 'tree-icon-server-group');
 
-    // Registered servers
-    const hasRegistered = servers.length > 0;
+    // Registered / Saved servers
+    const hasServers = servers.length > 0;
     servers.forEach(sv => {
       const isConn = sessionCfg && (sv.host === sessionCfg.host) &&
                      (String(sv.port || 5432) === String(sessionCfg.port));
@@ -341,7 +360,7 @@ const ObjectTree = (() => {
       serversRoot.childWrap.appendChild(svNode);
     });
 
-    // If connected via the quick-connect form and no matching registered server
+    // If connected via session and no matching server in list
     if (sessionCfg) {
       const alreadyShown = servers.some(sv =>
         sv.host === sessionCfg.host && String(sv.port || 5432) === String(sessionCfg.port));
@@ -351,20 +370,10 @@ const ObjectTree = (() => {
       }
     }
 
-    // Empty state: show add-server hint inside the group
-    if (!hasRegistered && !sessionCfg) {
-      const hint = document.createElement('div');
-      hint.className = 'tree-empty-hint';
-      hint.innerHTML = `
-        <div class="tree-empty-card">
-          <i class="bi bi-database-exclamation tree-empty-icon"></i>
-          <div class="tree-empty-title">No Active Connection</div>
-          <div class="tree-empty-desc">Connect to a PostgreSQL database to explore servers, databases, schemas, and objects.</div>
-          <button class="btn btn-xs btn-primary" onclick="Panels.switchSidebarPanel('connect')">
-            <i class="bi bi-plug-fill"></i> Connect Database
-          </button>
-        </div>`;
-      serversRoot.childWrap.appendChild(hint);
+    // Default server node if no servers and no active session connection
+    if (!hasServers && !sessionCfg) {
+      const defaultSv = { id: 'default', label: 'localhost:5432', host: 'localhost', port: 5432, user: 'postgres', dbname: 'postgres' };
+      serversRoot.childWrap.appendChild(_makeServerNode(defaultSv, null));
     }
 
     _container.appendChild(serversRoot.el);
@@ -456,28 +465,29 @@ const ObjectTree = (() => {
     el.appendChild(childWrap);
 
     // Context menu
-    label.addEventListener('contextmenu', e => {
+    const _handleServerContextMenu = e => {
       e.preventDefault();
+      e.stopPropagation();
+      _selectNode(label, el, true);
       const isConn = el.classList.contains('sv-connected');
-      const items = [];
-      if (!isConn) {
-        items.push({ label: 'Connect Server', icon: 'bi-plug-fill', fn: () => _connectServer(sv, el, badge, childWrap) });
-      } else {
-        items.push({ label: 'Disconnect Server', icon: 'bi-plug', fn: () => _disconnectServer(el, badge, childWrap) });
-      }
-      items.push({ sep: true });
-      items.push({ label: 'Properties / Edit', icon: 'bi-pencil-fill', fn: () => { if (sv.id) Servers.openModal(Servers.get(sv.id) || sv); else Servers.openModal(sv); } });
-      items.push({ label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => { el._loaded = false; el.classList.remove('expanded'); _expandedPaths.delete(el.dataset.name); if (isConn) label.click(); } });
-      items.push({ sep: true });
-      items.push({ label: 'Create Database…', icon: 'bi-database-add', fn: () => _openCreateDbModal(sv) });
-      if (sv.id) {
-        items.push({ sep: true });
-        items.push({ label: 'Delete/Remove Server', icon: 'bi-trash-fill', fn: async () => {
-          if (!confirm(`Remove server "${sv.label || sv.host}"?`)) return;
-          await Servers.remove(sv.id); load();
-        }});
-      }
-      _showCtxMenu(e.pageX, e.pageY, items);
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'Register', icon: 'bi-plus-circle', fn: () => Servers.openModal() },
+        { sep: true },
+        { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: async () => {
+            el._loaded = false;
+            el.classList.remove('expanded');
+            _expandedPaths.delete(el.dataset.name);
+            await load();
+          }
+        },
+        { label: 'Properties', icon: 'bi-info-circle', fn: () => Servers.openProperties(sv, isConn) },
+      ]);
+    };
+
+    label.addEventListener('contextmenu', _handleServerContextMenu);
+    el.addEventListener('contextmenu', e => {
+      if (e.target.closest('.children') && e.target.closest('.children') !== childWrap) return;
+      _handleServerContextMenu(e);
     });
 
     if (connected) {

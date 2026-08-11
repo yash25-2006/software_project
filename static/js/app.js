@@ -134,9 +134,6 @@ async function checkExistingConnection() {
       const statusEl = document.getElementById('connectStatus');
       if (statusEl) { statusEl.textContent = `Connected to ${data.dbname}`; statusEl.className = 'ok'; }
 
-      await ObjectTree.load();
-      Panels.switchSidebarPanel('explorer');
-
       // Pre-fill form fields
       if (data.host)   PG.setFieldValue('host', data.host);
       if (data.port)   PG.setFieldValue('port', String(data.port));
@@ -144,6 +141,7 @@ async function checkExistingConnection() {
       if (data.user)   PG.setFieldValue('user', data.user);
     }
   } catch (_) { /* not connected yet */ }
+  await ObjectTree.load();
 }
 
 /* ── Search sidebar ──────────────────────────────────── */

@@ -1,0 +1,67 @@
+<!-- ══ Monaco Editor Bootstrap ════════════════════════════════ -->
+<script>
+  var require = { paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.40.0/min/vs' } };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.40.0/min/vs/loader.js"></script>
+<script>
+  require(['vs/editor/editor.main'], function () {
+    window.monaco = monaco;
+    monaco.editor.defineTheme('pgdark', {
+      base: 'vs-dark', inherit: true,
+      rules: [
+        { token: 'keyword.sql',    foreground: '3B82F6', fontStyle: 'bold' },
+        { token: 'string.sql',     foreground: '60A5FA' },
+        { token: 'comment.sql',    foreground: '6B7280', fontStyle: 'italic' },
+        { token: 'number.sql',     foreground: 'F59E0B' },
+        { token: 'identifier.sql', foreground: 'F3F4F6' },
+      ],
+      colors: {
+        'editor.background':              '#111318',
+        'editor.foreground':              '#F3F4F6',
+        'editorLineNumber.foreground':    '#6B7280',
+        'editorCursor.foreground':        '#3B82F6',
+        'editor.selectionBackground':     '#252C36',
+        'editor.lineHighlightBackground': '#1B1F25',
+        'editorSuggestWidget.background': '#15181D',
+        'editorSuggestWidget.border':     '#292F38',
+        'input.background':               '#1B1F25',
+      },
+    });
+    window.editor = monaco.editor.create(document.getElementById('editor'), {
+      value: '-- NexusDB Studio  \u00B7  Press Ctrl+Enter or F5 to execute\n\n',
+      language: 'sql',
+      theme: 'pgdark',
+      fontSize: 14,
+      fontFamily: "'JetBrains Mono','Fira Code','Consolas',monospace",
+      fontLigatures: true,
+      lineNumbers: 'on',
+      renderLineHighlight: 'all',
+      wordWrap: 'on',
+      minimap: { enabled: true, maxColumn: 80 },
+      scrollBeyondLastLine: false,
+      cursorBlinking: 'smooth',
+      cursorSmoothCaretAnimation: 'on',
+      smoothScrolling: true,
+      padding: { top: 10, bottom: 10 },
+      folding: true,
+      bracketPairColorization: { enabled: true },
+      suggest: { insertMode: 'replace' },
+      quickSuggestions: { other: true, comments: false, strings: false },
+    });
+    window.dispatchEvent(new CustomEvent('pg-editor-ready'));
+  });
+</script>
+
+<!-- ══ Application Scripts ════════════════════════════════════ -->
+<script src="/static/js/api.js"></script>
+<script src="/static/js/notifications.js"></script>
+<script src="/static/js/palette.js"></script>
+<script src="/static/js/grid.js"></script>
+<script src="/static/js/history.js"></script>
+<script src="/static/js/editor.js"></script>
+<script src="/static/js/tree.js"></script>
+<script src="/static/js/copilot.js"></script>
+<script src="/static/js/panels.js"></script>
+<script src="/static/js/settings.js"></script>
+<script src="/static/js/connections.js"></script>
+<script src="/static/js/app.js"></script>

@@ -1,0 +1,43 @@
+<!-- ── Assistant Resize Handle ──────────────────────────── -->
+<div id="assistantResizeHandle" class="resize-handle assistant-resize" title="Drag to resize AI Assistant panel"></div>
+
+<!-- ── AI Assistant Sidebar (350px) ──────────────────────── -->
+<aside id="assistantPanel" class="assistant-panel">
+  <div class="assistant-header">
+    <div class="assistant-title">
+      <i data-lucide="sparkles" style="color:var(--accent-blue)"></i>
+      <span>AI Assistant</span>
+      <span id="copilotBadge" class="copilot-badge copilot-badge--offline">offline</span>
+    </div>
+    <div class="assistant-header-actions">
+      <button class="icon-btn" title="Refresh status" onclick="CopilotPanel.refreshStatus()"><i data-lucide="refresh-cw"></i></button>
+      <button id="openCopilotBtn" class="icon-btn" title="Close panel (Ctrl+`)"><i data-lucide="x"></i></button>
+    </div>
+  </div>
+
+  <div id="copilotHistory" class="copilot-history" role="log" aria-live="polite">
+    <div id="copilotHistoryEmpty" class="copilot-empty">
+      <i data-lucide="sparkles" class="copilot-empty-icon"></i>
+      <p class="copilot-empty-title">AI Assistant</p>
+      <p class="copilot-empty-desc">Ask AI Assistant to generate, explain,<br>or optimize your SQL queries.</p>
+      <button id="assistantOpenProfileBtn" class="btn btn-secondary btn-sm copilot-signin-btn">
+        <i data-lucide="github"></i> Connect GitHub account
+      </button>
+    </div>
+  </div>
+
+  <p id="copilotNotice" class="copilot-notice" hidden></p>
+
+  <div class="copilot-composer">
+    <div class="copilot-textarea-wrap">
+      <textarea id="copilotPrompt" class="copilot-textarea" rows="3"
+        placeholder="Ask anything about your database…&#10;&#10;Examples:&#10;• Generate a JOIN for orders and customers&#10;• Explain this slow query&#10;• Add indexes for better performance"></textarea>
+    </div>
+    <div class="copilot-composer-actions">
+      <span id="copilotStatus" class="copilot-status-label"></span>
+      <button id="copilotSendBtn" class="btn btn-primary btn-sm copilot-send-btn" title="Send (Ctrl+Enter)">
+        <i data-lucide="send"></i>
+      </button>
+    </div>
+  </div>
+</aside>

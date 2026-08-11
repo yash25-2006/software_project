@@ -1,0 +1,127 @@
+<!-- ── Connections & Object Explorer Sidebar ──────────────── -->
+<aside id="sidebar" class="sidebar">
+
+  <!-- Connect Panel -->
+  <section id="sidebarPanel-connect" class="sidebar-panel">
+    <div class="panel-header">
+      <span class="panel-title">CONNECTIONS</span>
+    </div>
+
+    <!-- Saved connections -->
+    <div id="savedConnsWrap" class="saved-conns-wrap" hidden>
+      <div class="panel-section-header"><span>SAVED CONNECTIONS</span></div>
+      <div class="saved-conns-row">
+        <select id="savedConnsSelect" class="form-input" style="flex:1"></select>
+        <button id="deleteSavedConnBtn" type="button" class="icon-btn" title="Delete selected connection">
+          <i data-lucide="trash-2"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="panel-section-header"><span>NEW CONNECTION</span></div>
+    <form id="connectForm" class="connect-form" autocomplete="off">
+      <label class="form-label">Host</label>
+      <input id="host" name="host" type="text" class="form-input" value="localhost" placeholder="localhost" autocomplete="off">
+      <div class="form-row-2">
+        <div>
+          <label class="form-label">Port</label>
+          <input id="port" name="port" type="number" class="form-input" value="5432" min="1" max="65535" autocomplete="off">
+        </div>
+        <div>
+          <label class="form-label">Database</label>
+          <input id="dbname" name="dbname" type="text" class="form-input" placeholder="postgres" autocomplete="off">
+        </div>
+      </div>
+      <label class="form-label">Username</label>
+      <input id="user" name="user" type="text" class="form-input" placeholder="postgres" autocomplete="off">
+      <label class="form-label">Password</label>
+      <input id="password" name="password" type="password" class="form-input" placeholder="&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;" autocomplete="new-password">
+      <label class="checkbox-label">
+        <input id="rememberCred" type="checkbox"> Save connection
+      </label>
+      <div class="connect-actions">
+        <button id="connectBtn" type="button" class="btn btn-primary btn-sm" style="flex:1">
+          <i data-lucide="plug"></i> Connect
+        </button>
+        <button id="clearSavedBtn" type="button" class="btn btn-ghost btn-sm" title="Clear saved credentials">
+          <i data-lucide="trash-2"></i>
+        </button>
+      </div>
+      <p id="connectStatus" class="connect-status"></p>
+    </form>
+  </section>
+
+  <!-- Explorer Panel -->
+  <section id="sidebarPanel-explorer" class="sidebar-panel" hidden>
+    <div class="panel-header">
+      <span class="panel-title">OBJECT EXPLORER</span>
+      <div class="panel-actions">
+        <button id="connectStatusBadge" class="icon-btn" title="Connection info" style="font-size:10px;opacity:.7;cursor:default"></button>
+        <button id="refreshExplorerBtn" class="icon-btn" title="Refresh Tree (Ctrl+Shift+R)"><i data-lucide="refresh-cw"></i></button>
+        <button id="closeExplorerBtn" class="icon-btn explorer-close-btn" title="Close Object Explorer">&#215;</button>
+      </div>
+    </div>
+    <div class="explorer-toolbar">
+      <div class="explorer-search-wrap">
+        <i data-lucide="search" class="explorer-search-icon"></i>
+        <input id="treeFilterInput" type="text" class="explorer-search-input" placeholder="Filter objects..." autocomplete="off">
+        <button id="treeFilterClearBtn" type="button" class="explorer-search-clear" title="Clear filter (Esc)" style="display:none">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <button id="registerServerToolbarBtn" class="icon-btn" title="Register Server" onclick="Servers.openModal()">
+        <i data-lucide="plus"></i>
+      </button>
+    </div>
+    <div id="treeContainer" class="tree-container" role="tree" aria-label="Object explorer">
+      <div class="tree-hint">Connect to explore database objects.</div>
+    </div>
+  </section>
+
+  <!-- Search Panel -->
+  <section id="sidebarPanel-search" class="sidebar-panel" hidden>
+    <div class="panel-header"><span class="panel-title">SEARCH</span></div>
+    <div class="search-panel-body">
+      <input id="globalSearchInput" class="form-input" type="text" placeholder="Search tables, functions&#8230;">
+      <div id="globalSearchResults" class="search-results-list"></div>
+    </div>
+  </section>
+
+  <!-- History Panel -->
+  <section id="sidebarPanel-history" class="sidebar-panel" hidden>
+    <div class="panel-header">
+      <span class="panel-title">QUERY LOGS</span>
+      <div class="panel-actions">
+        <button class="icon-btn" title="Clear all logs"
+          onclick="PG.apiDelete('/api/history').then(()=>{QueryHistory.renderPanel('historyList');Notify.success('Logs cleared')})">
+          <i data-lucide="trash-2"></i>
+        </button>
+      </div>
+    </div>
+    <div id="historyList" class="history-panel-list"></div>
+  </section>
+
+  <!-- Server Dashboard -->
+  <section id="sidebarPanel-admin" class="sidebar-panel" hidden>
+    <div class="panel-header">
+      <span class="panel-title">SERVER DASHBOARD</span>
+      <div class="panel-actions">
+        <button class="icon-btn" title="Refresh stats" onclick="Panels.switchSidebarPanel('admin')">
+          <i data-lucide="refresh-cw"></i>
+        </button>
+      </div>
+    </div>
+    <div class="panel-section-header"><span>SERVER STATISTICS</span></div>
+    <div id="adminStatsBody" class="admin-stats-body"><div class="tree-hint">Connect to see stats.</div></div>
+    <div class="panel-section-header">
+      <span>ACTIVE QUERIES</span>
+      <button id="refreshActiveQueriesBtn" class="icon-btn" title="Refresh active queries"><i data-lucide="refresh-cw"></i></button>
+    </div>
+    <div id="activeQueriesBody" class="active-queries-body"><div class="tree-hint">No data.</div></div>
+    <div class="panel-section-header"><span>TABLE SIZES</span></div>
+    <div id="tableSizesBody" class="admin-stats-body"><div class="tree-hint">Connect to see table sizes.</div></div>
+  </section>
+
+  </section>
+
+</aside>

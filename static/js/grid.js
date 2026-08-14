@@ -73,18 +73,18 @@ const DataGrid = (() => {
     });
     bar.appendChild(filterInput);
 
-    const spacer = document.createElement('span');
-    spacer.style.flex = '1';
-    bar.appendChild(spacer);
-
     const rowCount = document.createElement('span');
     rowCount.className = 'grid-row-count';
     rowCount.id = 'gridRowCount';
     rowCount.textContent = `${_state.rows.length} rows`;
     bar.appendChild(rowCount);
 
-    const csvBtn = _btn('bi-download', 'CSV', () => _exportCsv());
-    const jsonBtn = _btn('bi-filetype-json', 'JSON', () => _exportJson());
+    const spacer = document.createElement('span');
+    spacer.style.flex = '1';
+    bar.appendChild(spacer);
+
+    const csvBtn = _btn('bi-download', '', () => _exportCsv(), 'Export as CSV');
+    const jsonBtn = _btn('bi-braces', '', () => _exportJson(), 'Export as JSON');
     bar.appendChild(csvBtn);
     bar.appendChild(jsonBtn);
 
@@ -160,7 +160,7 @@ const DataGrid = (() => {
         if (v === null || v === undefined) {
           td.innerHTML = '<span class="grid-null">NULL</span>';
         } else {
-          const str = String(v);
+          const str = typeof v === 'object' ? JSON.stringify(v) : String(v);
           td.textContent = str.length > 300 ? str.slice(0, 300) + '…' : str;
           if (str.length > 300) td.title = str;
         }
@@ -297,9 +297,11 @@ const DataGrid = (() => {
     });
   }
 
-  function _btn(icon, label, onClick) {
+  function _btn(icon, label, onClick, title) {
     const b = document.createElement('button');
+    b.type = 'button';
     b.className = 'grid-toolbar-btn';
+    if (title) b.title = title;
     b.innerHTML = `<i class="bi ${icon}"></i>${label ? ' ' + label : ''}`;
     b.addEventListener('click', onClick);
     return b;

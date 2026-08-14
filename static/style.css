@@ -1417,7 +1417,67 @@ mark.tree-match {
   color: var(--accent-err);
 }
 
-/* Data Table Grid */
+/* Data Table Grid & Toolbar */
+.grid-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  height: 34px;
+  box-sizing: border-box;
+}
+.grid-filter-input {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  padding: 3px 8px;
+  width: 140px;
+  outline: none;
+  transition: border-color var(--transition-fast);
+}
+.grid-filter-input:focus {
+  border-color: var(--accent-blue);
+}
+.grid-filter-input::placeholder {
+  color: var(--text-muted);
+}
+.grid-row-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.grid-null {
+  color: var(--text-muted);
+  font-style: italic;
+  opacity: 0.65;
+  font-size: 10px;
+}
+.grid-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+.grid-toolbar-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border);
+}
 .table-container {
   width: 100%;
   height: 100%;

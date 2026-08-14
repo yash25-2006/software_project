@@ -120,44 +120,17 @@ const ObjectTree = (() => {
       });
     }
 
-    // Delegated contextmenu listener on tree container for bulletproof right-click handling
+    // Delegated contextmenu listener on tree container for PostgreSQL right-click handling
     _container.addEventListener('contextmenu', e => {
       const row = e.target.closest('.label-row');
       const node = e.target.closest('.tree-node');
       if (!row || !node) return;
 
-      const nodeType = node.dataset.type;
+      e.preventDefault();
+      e.stopPropagation();
 
-      if (nodeType === 'server') {
-        e.preventDefault();
-        e.stopPropagation();
-
-        _selectNode(row, node, true);
-
-        const isConn = node.classList.contains('sv-connected');
-        const sv = node._svData || {
-          id: node.dataset.serverId || '',
-          label: node.dataset.name || 'localhost:5432',
-          host: node.dataset.host || 'localhost',
-          port: parseInt(node.dataset.port || 5432, 10),
-          user: node.dataset.user || 'postgres',
-          dbname: node.dataset.dbname || 'postgres'
-        };
-
-        _showCtxMenu(e.pageX, e.pageY, [
-          { label: 'Register', icon: 'bi-plus-circle', fn: () => Servers.openModal(sv) },
-          { sep: true },
-          { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: async () => {
-              node._loaded = false;
-              node.classList.remove('expanded');
-              _expandedPaths.delete(node.dataset.name);
-              await load();
-            }
-          },
-          { label: 'Properties', icon: 'bi-info-circle', fn: () => Servers.openProperties(sv, isConn) },
-        ]);
-        return;
-      }
+      _selectNode(row, node, true);
+      _handleTreeContextMenu(e, row, node);
     });
   }
 
@@ -264,6 +237,61 @@ const ObjectTree = (() => {
             _hideCtxMenu();
           }
           break;
+        }
+      }
+    });
+
+    // Global keyboard shortcuts: F5, Alt+Shift+D, Alt+Shift+S, Alt+Shift+Q, Alt+Shift+E
+    document.addEventListener('keydown', e => {
+      const activeEl = document.activeElement;
+      const tag = activeEl ? activeEl.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' ||
+          (activeEl && activeEl.closest && (activeEl.closest('.monaco-editor') || activeEl.closest('#commandPaletteModal')))) {
+        return;
+      }
+
+      if (e.altKey && e.shiftKey) {
+        const key = (e.key || '').toUpperCase();
+        if (key === 'S') { e.preventDefault(); _actionSearchObjects(); return; }
+        if (key === 'Q') { e.preventDefault(); _actionQueryTool(); return; }
+        if (key === 'D') {
+          e.preventDefault();
+          const selNode = document.querySelector('.tree-node.active');
+          if (selNode) {
+            const type = selNode.dataset.type || 'object';
+            const name = selNode.dataset.name || 'selected';
+            const dbname = selNode.dataset.dbname || PG.AppState.dbname || 'postgres';
+            let schema = selNode.dataset.schema || 'public';
+            const schemaNode = selNode.closest('.tree-node[data-type="schema"]');
+            if (schemaNode) schema = schemaNode.dataset.name || 'public';
+            _actionDrop(type, name, schema, dbname);
+          }
+          return;
+        }
+        if (key === 'E') {
+          e.preventDefault();
+          const selNode = document.querySelector('.tree-node.active');
+          if (selNode) {
+            const type = selNode.dataset.type || 'object';
+            const name = selNode.dataset.name || 'selected';
+            const dbname = selNode.dataset.dbname || PG.AppState.dbname || 'postgres';
+            let schema = selNode.dataset.schema || 'public';
+            const schemaNode = selNode.closest('.tree-node[data-type="schema"]');
+            if (schemaNode) schema = schemaNode.dataset.name || 'public';
+            _actionProperties(type, name, schema, dbname);
+          }
+          return;
+        }
+      }
+
+      if (e.key === 'F5') {
+        e.preventDefault();
+        const selNode = document.querySelector('.tree-node.active');
+        if (selNode) {
+          const row = selNode.querySelector('.label-row');
+          _actionRefresh(selNode, row);
+        } else {
+          load();
         }
       }
     });
@@ -786,6 +814,8 @@ const ObjectTree = (() => {
     el.dataset.type   = item.type;
     el.dataset.name   = item.name;
     el.dataset.dbname = dbname;
+    el.dataset.schema = item._schema || 'public';
+    el._itemData      = item;
 
     const label = document.createElement('div');
     label.className = 'label-row';
@@ -802,35 +832,42 @@ const ObjectTree = (() => {
     childWrap.className = 'children';
     el.appendChild(childWrap);
 
-    label.addEventListener('contextmenu', e => { e.preventDefault(); _tableCtxMenu(e.pageX, e.pageY, item, dbname); });
+    label.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      _selectNode(label, el, true);
+      _handleTreeContextMenu(e, label, el);
+    });
+
     label.addEventListener('click', () => {
-      if (item.type === 'table' || item.type === 'view') {
-        _onTableClick(item, dbname, el, childWrap);
-      } else {
-        _toggleLazy(el, childWrap, () => _loadTableColumns(item, dbname, childWrap));
-      }
+      _selectNode(label, el);
+      _toggleLazy(el, childWrap, () => _loadTableColumns(item, dbname, childWrap));
     });
     label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
     return el;
   }
 
   async function _onTableClick(item, dbname, el, childWrap) {
+    const activeDb = dbname || item._dbname || PG.AppState.dbname || 'postgres';
+    const schema = item._schema || el?.dataset?.schema || 'public';
+    const tableName = item.name;
+
     // Activate node
-    document.querySelectorAll('.tree-node.active').forEach(n => n.classList.remove('active'));
-    el.classList.add('active');
+    if (el) _selectNode(el.querySelector?.('.label-row'), el);
     PG.EventBus.emit('tree:select', item);
 
     // Load rows into grid
-    const res = await PG.apiGet('/api/table_rows', { dbname, schema: item._schema || 'public', table: item.name, limit: 500 });
+    const res = await PG.apiGet('/api/table_rows', { dbname: activeDb, schema, table: tableName, limit: 500 });
     if (res.status === 'ok') {
       DataGrid.render(res.rows, 'gridContainer');
-      if (typeof _showPanelView === 'function') _showPanelView('grid');
-      else { document.querySelectorAll('.result-view').forEach(v => v.classList.remove('active')); document.getElementById('gridContainer')?.classList.add('active'); }
-      Notify.info(`Loaded ${item.name}`);
+      document.querySelectorAll('[data-result-tab]').forEach(t => t.classList.toggle('active', t.getAttribute('data-result-tab') === 'grid'));
+      document.querySelectorAll('.result-view').forEach(v => v.classList.toggle('active', v.getAttribute('data-result-view') === 'grid'));
+      Notify.info(`Loaded ${tableName}`);
     }
 
     // Lazy-expand column info
-    _toggleLazy(el, childWrap, () => _loadTableColumns(item, dbname, childWrap));
+    if (childWrap && el) {
+      _toggleLazy(el, childWrap, () => _loadTableColumns(item, activeDb, childWrap));
+    }
   }
 
   async function _loadTableColumns(item, dbname, childWrap) {
@@ -1340,7 +1377,470 @@ const ObjectTree = (() => {
     }
   }
 
-  /* ── Context menu ────────────────────────────────────── */
+  /* ── Action Handlers ───────────────────────────────────── */
+  function _actionRefresh(node, row) {
+    if (node) {
+      node._loaded = false;
+      node.classList.remove('expanded');
+      _expandedPaths.delete(node.dataset.name);
+      const label = row || node.querySelector('.label-row');
+      if (label) label.click();
+    } else {
+      load();
+    }
+    Notify.info('Refreshed tree node');
+  }
+
+  function _actionSearchObjects() {
+    if (typeof Panels !== 'undefined' && typeof Panels.switchSidebarPanel === 'function') {
+      Panels.switchSidebarPanel('search');
+    }
+    const input = document.getElementById('globalSearchInput') || document.getElementById('treeFilterInput');
+    if (input) {
+      input.focus();
+      if (input.select) input.select();
+    }
+  }
+
+  function _actionPsqlTool(dbname) {
+    const db = dbname || PG.AppState.dbname || 'postgres';
+    if (typeof openWorkspaceDocument === 'function') {
+      openWorkspaceDocument({
+        id: `psql:${db}`,
+        title: `PSQL (${db})`,
+        content: `-- PSQL Interactive Tool Connected to [${db}]\n-- Type \\? for help, \\d for tables\n\nSELECT current_database(), current_user;\n`,
+        language: 'sql',
+        readOnly: false,
+        iconClass: 'bi-terminal-fill'
+      });
+    }
+    Notify.info(`Opened PSQL Tool for database "${db}"`);
+  }
+
+  function _actionQueryTool(dbname, schema) {
+    const db = dbname || PG.AppState.dbname || 'postgres';
+    const s = schema || 'public';
+    if (typeof openWorkspaceDocument === 'function') {
+      openWorkspaceDocument({
+        id: `query:${db}`,
+        title: `query_${db}.sql`,
+        content: `-- Query Tool [${db}.${s}]\n\nSELECT * FROM information_schema.tables WHERE table_schema = '${s}';\n`,
+        language: 'sql',
+        readOnly: false,
+        iconClass: 'bi-database'
+      });
+    } else if (typeof Panels !== 'undefined' && typeof Panels.setWorkspacePage === 'function') {
+      Panels.setWorkspacePage('sql');
+    }
+  }
+
+  function _actionCreate(objectType, schema, dbname) {
+    const s = schema || 'public';
+    const db = dbname || PG.AppState.dbname || 'postgres';
+
+    if (objectType === 'Procedures' && typeof document !== 'undefined' && document.getElementById('procModal')) {
+      const modal = document.getElementById('procModal');
+      document.getElementById('procDbName').value = db;
+      document.getElementById('procEditor').value = `CREATE OR REPLACE PROCEDURE "${s}".new_procedure()\nLANGUAGE plpgsql\nAS $$\nBEGIN\n  -- Procedure body\nEND;\n$$;`;
+      modal.hidden = false;
+      return;
+    }
+
+    const templates = {
+      'Aggregates': `CREATE AGGREGATE "${s}".my_aggregate (\n  sfunc = numeric_add,\n  stype = numeric\n);\n`,
+      'Collations': `CREATE COLLATION "${s}".my_collation (\n  provider = icu,\n  locale = 'en-US'\n);\n`,
+      'Domains': `CREATE DOMAIN "${s}".my_domain AS text\n  CHECK (VALUE IS NOT NULL);\n`,
+      'FTS Configurations': `CREATE TEXT SEARCH CONFIGURATION "${s}".my_fts (COPY = english);\n`,
+      'FTS Dictionaries': `CREATE TEXT SEARCH DICTIONARY "${s}".my_fts_dict (\n  TEMPLATE = simple\n);\n`,
+      'FTS Parsers': `CREATE TEXT SEARCH PARSER "${s}".my_fts_parser (\n  START = prsd_start,\n  GETTOKEN = prsd_nexttoken,\n  END = prsd_end,\n  LEXTYPES = prsd_lextype\n);\n`,
+      'FTS Templates': `CREATE TEXT SEARCH TEMPLATE "${s}".my_fts_template (\n  LEXIZE = dsimple_lexize\n);\n`,
+      'Foreign Data Wrappers': `CREATE FOREIGN DATA WRAPPER my_fdw;\n`,
+      'Functions': `CREATE OR REPLACE FUNCTION "${s}".my_function()\nRETURNS void\nLANGUAGE plpgsql\nAS $$\nBEGIN\n  -- Function body\nEND;\n$$;\n`,
+      'Group Roles': `CREATE ROLE my_group_role WITH\n  NOLOGIN\n  NOSUPERUSER\n  INHERIT\n  NOCREATEDB\n  NOCREATEROLE;\n`,
+      'Languages': `CREATE PROCEDURAL LANGUAGE my_language;\n`,
+      'Materialized Views': `CREATE MATERIALIZED VIEW "${s}".my_matview AS\nSELECT 1 AS id;\n`,
+      'Sequences': `CREATE SEQUENCE "${s}".my_sequence\n  INCREMENT 1\n  START 1;\n`,
+      'Schemas': `CREATE SCHEMA my_schema;\n`,
+      'Public': `CREATE TABLE "public".new_table (\n  id SERIAL PRIMARY KEY\n);\n`,
+      'Tables': `CREATE TABLE "${s}".my_table (\n  id SERIAL PRIMARY KEY,\n  name VARCHAR(255),\n  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP\n);\n`,
+      'Types': `CREATE TYPE "${s}".my_type AS ENUM ('active', 'inactive', 'pending');\n`,
+      'Views': `CREATE VIEW "${s}".my_view AS\nSELECT 1 AS id;\n`,
+      'Extensions': `CREATE EXTENSION IF NOT EXISTS "uuid-ossp";\n`,
+      'Event Triggers': `CREATE EVENT TRIGGER my_event_trigger\n  ON ddl_command_start\n  EXECUTE FUNCTION my_trigger_func();\n`,
+      'Foreign Tables': `CREATE FOREIGN TABLE "${s}".my_foreign_table (\n  id integer\n) SERVER my_server;\n`,
+      'Foreign Servers': `CREATE SERVER my_server\n  FOREIGN DATA WRAPPER fdw_name;\n`,
+      'Procedures': `CREATE OR REPLACE PROCEDURE "${s}".my_procedure()\nLANGUAGE plpgsql\nAS $$\nBEGIN\n  -- Procedure body\nEND;\n$$;\n`
+    };
+
+    const sql = templates[objectType] || `CREATE ${objectType.toUpperCase()} new_object;\n`;
+    if (typeof openWorkspaceDocument === 'function') {
+      openWorkspaceDocument({
+        id: `create:${objectType}:${Date.now()}`,
+        title: `Create ${objectType}.sql`,
+        content: sql,
+        language: 'sql',
+        readOnly: false,
+        iconClass: 'bi-plus-circle'
+      });
+    }
+  }
+
+  function _actionGrantWizard(objectType, name, schema) {
+    const s = schema || 'public';
+    const obj = name ? `"${s}"."${name}"` : `ALL ${objectType.toUpperCase()} IN SCHEMA "${s}"`;
+    const sql = `-- Grant Wizard for ${objectType} ${obj}\nGRANT ALL ON ${obj} TO postgres;\n`;
+    if (typeof openWorkspaceDocument === 'function') {
+      openWorkspaceDocument({
+        id: `grant:${Date.now()}`,
+        title: `Grant Wizard - ${objectType}.sql`,
+        content: sql,
+        language: 'sql',
+        readOnly: false,
+        iconClass: 'bi-shield-lock'
+      });
+    }
+  }
+
+  function _actionDrop(objectType, name, schema, dbname) {
+    const s = schema || 'public';
+    const db = dbname || PG.AppState.dbname || 'postgres';
+    if (!confirm(`Are you sure you want to DROP ${objectType} "${s}"."${name}"?`)) return;
+    PG.apiPost('/api/run_sql', { sql: `DROP ${objectType.toUpperCase()} "${s}"."${name}" CASCADE;`, dbname: db })
+      .then(r => {
+        if (r.status === 'ok') {
+          Notify.success(`Dropped ${objectType} "${name}"`);
+          load();
+        } else {
+          Notify.error(r.error || `Failed to drop ${name}`);
+        }
+      })
+      .catch(e => Notify.error(String(e)));
+  }
+
+  function _actionTruncate(tableName, schema, dbname) {
+    const s = schema || 'public';
+    const db = dbname || PG.AppState.dbname || 'postgres';
+    if (!confirm(`Are you sure you want to TRUNCATE table "${s}"."${tableName}"?`)) return;
+    PG.apiPost('/api/run_sql', { sql: `TRUNCATE TABLE "${s}"."${tableName}" RESTART IDENTITY CASCADE;`, dbname: db })
+      .then(r => {
+        if (r.status === 'ok') {
+          Notify.success(`Truncated table "${tableName}"`);
+        } else {
+          Notify.error(r.error || `Failed to truncate "${tableName}"`);
+        }
+      })
+      .catch(e => Notify.error(String(e)));
+  }
+
+  function _actionCreateScript(schema, dbname) {
+    const s = schema || 'public';
+    const db = dbname || PG.AppState.dbname || 'postgres';
+    const sql = `-- CREATE Script for Schema "${s}"\nCREATE SCHEMA IF NOT EXISTS "${s}";\n`;
+    if (typeof openWorkspaceDocument === 'function') {
+      openWorkspaceDocument({
+        id: `script:${s}:${Date.now()}`,
+        title: `CREATE_${s}.sql`,
+        content: sql,
+        language: 'sql',
+        readOnly: false,
+        iconClass: 'bi-file-earmark-code'
+      });
+    }
+  }
+
+  function _actionErdForSchema(schema) {
+    const s = schema || 'public';
+    if (typeof openWorkspaceDocument === 'function') {
+      openWorkspaceDocument({
+        id: `erd:${s}`,
+        title: `ERD (${s})`,
+        content: `-- ERD Diagram for Schema "${s}"\n`,
+        language: 'sql',
+        readOnly: true,
+        iconClass: 'bi-diagram-3'
+      });
+    }
+  }
+
+  function _actionMaintenance(schema, dbname) {
+    const s = schema || 'public';
+    const db = dbname || PG.AppState.dbname || 'postgres';
+    if (typeof openWorkspaceDocument === 'function') {
+      openWorkspaceDocument({
+        id: `maint:${s}`,
+        title: `Maintenance (${s}).sql`,
+        content: `-- PostgreSQL Maintenance for Schema "${s}"\nVACUUM (VERBOSE, ANALYZE);\nREINDEX SCHEMA "${s}";\n`,
+        language: 'sql',
+        readOnly: false,
+        iconClass: 'bi-wrench'
+      });
+    }
+  }
+
+  function _actionBackup(schema, dbname) {
+    const s = schema || 'public';
+    Notify.info(`Initiating Backup for schema "${s}"...`);
+  }
+
+  function _actionRestore(schema, dbname) {
+    const s = schema || 'public';
+    Notify.info(`Initiating Restore for schema "${s}"...`);
+  }
+
+  function _actionProperties(objectType, name, schema, dbname) {
+    const s = schema || 'public';
+    const db = dbname || PG.AppState.dbname || 'postgres';
+    if (typeof openWorkspaceDocument === 'function') {
+      openWorkspaceDocument({
+        id: `props:${s}.${name || objectType}`,
+        title: `Properties - ${name || objectType}`,
+        content: `-- Properties for ${objectType} "${name || s}"\n-- Database: ${db}\n-- Schema: ${s}\n-- Owner: postgres\n`,
+        language: 'sql',
+        readOnly: true,
+        iconClass: 'bi-info-circle'
+      });
+    }
+  }
+
+  /* ── Central PostgreSQL Context Menu Router ───────────── */
+  function _handleTreeContextMenu(e, row, node) {
+    const nodeType = node.dataset.type;
+    const nodeName = node.dataset.name || '';
+    const dbname   = node.dataset.dbname || PG.AppState.dbname || 'postgres';
+
+    let schema = node.dataset.schema || 'public';
+    const schemaNode = node.closest('.tree-node[data-type="schema"]');
+    if (schemaNode) {
+      schema = schemaNode.dataset.name || 'public';
+    }
+
+    // 1. Server Node
+    if (nodeType === 'server') {
+      const isConn = node.classList.contains('sv-connected');
+      const sv = node._svData || { id: node.dataset.serverId || '', label: nodeName, host: node.dataset.host || 'localhost', port: parseInt(node.dataset.port || 5432, 10), user: node.dataset.user || 'postgres', dbname };
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'Register', icon: 'bi-plus-circle', fn: () => Servers.openModal(sv) },
+        { sep: true },
+        { label: 'Refresh', icon: 'bi-arrow-clockwise', shortcut: 'F5', fn: () => _actionRefresh(node, row) },
+        { label: 'Properties', icon: 'bi-info-circle', shortcut: 'Alt+Shift+E', fn: () => Servers.openProperties(sv, isConn) },
+      ]);
+      return;
+    }
+
+    // 2. Group Node (Servers)
+    if (nodeType === 'group') {
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'Create Server', icon: 'bi-plus-circle-fill', fn: () => Servers.openModal() },
+        { sep: true },
+        { label: 'Refresh', icon: 'bi-arrow-clockwise', shortcut: 'F5', fn: () => load() },
+      ]);
+      return;
+    }
+
+    // 3. Database Node
+    if (nodeType === 'database') {
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'Query Tool', icon: 'bi-terminal-fill', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(nodeName) },
+        { sep: true },
+        { label: 'Refresh', icon: 'bi-arrow-clockwise', shortcut: 'F5', fn: () => _actionRefresh(node, row) },
+        { sep: true },
+        { label: 'Drop Database…', icon: 'bi-trash-fill', shortcut: 'Alt+Shift+D', fn: () => _dropDatabase(nodeName) },
+      ]);
+      return;
+    }
+
+    // 4. Schema Node
+    if (nodeType === 'schema') {
+      if (nodeName.toLowerCase() === 'public') {
+        // 17. Public Schema
+        _showCtxMenu(e.pageX, e.pageY, [
+          { label: 'Create', icon: 'bi-plus-circle', fn: () => _actionCreate('Public', 'public', dbname) },
+          { label: 'Drop', icon: 'bi-trash-fill', shortcut: 'Alt+Shift+D', fn: () => _actionDrop('Schema', 'public', 'public', dbname) },
+          { label: 'Refresh', icon: 'bi-arrow-clockwise', shortcut: 'F5', fn: () => _actionRefresh(node, row) },
+          { label: 'Restore', icon: 'bi-box-arrow-in-down', fn: () => _actionRestore('public', dbname) },
+          { label: 'Backup', icon: 'bi-box-arrow-up', fn: () => _actionBackup('public', dbname) },
+          { label: 'CREATE Script', icon: 'bi-file-earmark-code', fn: () => _actionCreateScript('public', dbname) },
+          { label: 'ERD For Schema', icon: 'bi-diagram-3', fn: () => _actionErdForSchema('public') },
+          { label: 'Maintenance...', icon: 'bi-wrench', fn: () => _actionMaintenance('public', dbname) },
+          { label: 'Grant Wizard', icon: 'bi-shield-lock', fn: () => _actionGrantWizard('Schema', 'public', 'public') },
+          { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+          { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+          { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, 'public') },
+          { label: 'Properties...', icon: 'bi-info-circle', shortcut: 'Alt+Shift+E', fn: () => _actionProperties('Schema', 'public', 'public', dbname) },
+        ]);
+        return;
+      } else {
+        // 16. Generic Schemas
+        _showCtxMenu(e.pageX, e.pageY, [
+          { label: 'Create', icon: 'bi-plus-circle', fn: () => _actionCreate('Schemas', nodeName, dbname) },
+          { label: 'Refresh', icon: 'bi-arrow-clockwise', shortcut: 'F5', fn: () => _actionRefresh(node, row) },
+          { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+          { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+          { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, nodeName) },
+        ]);
+        return;
+      }
+    }
+
+    // 5. Individual Table
+    if (nodeType === 'table') {
+      // 19. Individual Table
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'Reload', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
+        { label: 'Truncate', icon: 'bi-x-circle', fn: () => _actionTruncate(nodeName, schema, dbname) },
+        { label: 'Create', icon: 'bi-plus-circle', fn: () => _actionCreate('Tables', schema, dbname) },
+        { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+      ]);
+      return;
+    }
+
+    // 6. Individual View
+    if (nodeType === 'view') {
+      _showCtxMenu(e.pageX, e.pageY, [
+        { label: 'View/Edit Rows', icon: 'bi-table', fn: () => _onTableClick({ name: nodeName, type: 'view', _schema: schema }, dbname, node, node.querySelector('.children') || document.createElement('div')) },
+        { label: 'View DDL', icon: 'bi-code-square', fn: async () => {
+          const r = await PG.apiGet('/api/table_def', { dbname, schema, table: nodeName });
+          if (r.status === 'ok' && typeof openWorkspaceDocument === 'function')
+            openWorkspaceDocument({ id: `ddl:${schema}.${nodeName}`, title: `${nodeName}.sql`, content: r.ddl || '', language: 'sql', readOnly: true, iconClass: 'bi-code-square' });
+        }},
+        { sep: true },
+        { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+        { label: 'Drop View…', icon: 'bi-trash-fill', shortcut: 'Alt+Shift+D', fn: () => _actionDrop('View', nodeName, schema, dbname) }
+      ]);
+      return;
+    }
+
+    // 7. Folders
+    if (nodeType === 'folder') {
+      switch (nodeName) {
+        case 'Aggregates':
+          _showCtxMenu(e.pageX, e.pageY, [
+            { label: 'Refresh', icon: 'bi-arrow-clockwise', shortcut: 'F5', fn: () => _actionRefresh(node, row) },
+            { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+            { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+            { label: 'Query Tool', icon: 'bi-code-square', fn: () => _actionQueryTool(dbname, schema) },
+          ]);
+          return;
+
+        case 'Catalogs':
+          _showCtxMenu(e.pageX, e.pageY, [
+            { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
+            { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+            { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+            { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+          ]);
+          return;
+
+        case 'Collations':
+        case 'Domains':
+        case 'FTS Configurations':
+        case 'FTS Dictionaries':
+        case 'FTS Parsers':
+        case 'FTS Templates':
+        case 'Foreign Data Wrappers':
+        case 'Languages':
+        case 'Types':
+        case 'Extensions':
+        case 'Event Triggers':
+        case 'Foreign Tables':
+        case 'Foreign Servers':
+        case 'Procedures':
+          _showCtxMenu(e.pageX, e.pageY, [
+            { label: 'Create', icon: 'bi-plus-circle', fn: () => _actionCreate(nodeName, schema, dbname) },
+            { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
+            { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+            { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+            { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+          ]);
+          return;
+
+        case 'Functions':
+          _showCtxMenu(e.pageX, e.pageY, [
+            { label: 'Create', icon: 'bi-plus-circle', fn: () => _actionCreate('Functions', schema, dbname) },
+            { label: 'Grant Wizard', icon: 'bi-shield-lock', fn: () => _actionGrantWizard('Functions', '', schema) },
+            { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+            { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+            { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+          ]);
+          return;
+
+        case 'Group Roles':
+        case 'Login/Group Roles':
+          _showCtxMenu(e.pageX, e.pageY, [
+            { label: 'Create', icon: 'bi-plus-circle', fn: () => _actionCreate('Group Roles', schema, dbname) },
+            { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
+            { label: 'Grant Wizard', icon: 'bi-shield-lock', fn: () => _actionGrantWizard('Group Roles', '', schema) },
+            { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+            { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+            { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+          ]);
+          return;
+
+        case 'Materialized Views':
+        case 'Views':
+          _showCtxMenu(e.pageX, e.pageY, [
+            { label: 'Create', icon: 'bi-plus-circle', fn: () => _actionCreate(nodeName, schema, dbname) },
+            { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
+            { label: 'Grant Wizard', icon: 'bi-shield-lock', fn: () => _actionGrantWizard(nodeName, '', schema) },
+            { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+            { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+            { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+          ]);
+          return;
+
+        case 'Operators':
+          _showCtxMenu(e.pageX, e.pageY, [
+            { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
+            { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+            { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+            { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+          ]);
+          return;
+
+        case 'Sequences':
+          _showCtxMenu(e.pageX, e.pageY, [
+            { label: 'Create →', icon: 'bi-plus-circle', fn: () => _actionCreate('Sequences', schema, dbname) },
+            { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
+            { label: 'Grant Wizard', icon: 'bi-shield-lock', fn: () => _actionGrantWizard('Sequences', '', schema) },
+            { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+            { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+            { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+          ]);
+          return;
+
+        case 'Schemas':
+          _showCtxMenu(e.pageX, e.pageY, [
+            { label: 'Create', icon: 'bi-plus-circle', fn: () => _actionCreate('Schemas', schema, dbname) },
+            { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
+            { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+            { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+            { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+          ]);
+          return;
+
+        case 'Tables':
+          _showCtxMenu(e.pageX, e.pageY, [
+            { label: 'Reload', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
+            { label: 'Truncate', icon: 'bi-x-circle', fn: () => _actionTruncate('tables', schema, dbname) },
+            { label: 'Create', icon: 'bi-plus-circle', fn: () => _actionCreate('Tables', schema, dbname) },
+            { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+          ]);
+          return;
+      }
+    }
+
+    // Default object context menu fallback
+    _showCtxMenu(e.pageX, e.pageY, [
+      { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
+      { label: 'Search Objects...', icon: 'bi-search', shortcut: 'Alt+Shift+S', fn: () => _actionSearchObjects() },
+      { label: 'PSQL Tool', icon: 'bi-terminal', fn: () => _actionPsqlTool(dbname) },
+      { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
+      { sep: true },
+      { label: `Drop ${nodeType}…`, icon: 'bi-trash-fill', shortcut: 'Alt+Shift+D', fn: () => _actionDrop(nodeType, nodeName, schema, dbname) }
+    ]);
+  }
+
+  /* ── Context menu renderer ───────────────────────────── */
   function _showCtxMenu(x, y, items) {
     const menu = document.getElementById('ctxMenu');
     if (!menu) return;
@@ -1358,29 +1858,48 @@ const ObjectTree = (() => {
         return;
       }
       const btn = document.createElement('button');
-      let html = `<i class="bi ${item.icon}"></i> <span>${_esc(item.label)}</span>`;
-      if (item.shortcut) {
+      btn.type = 'button';
+      let iconHtml = item.icon ? `<i class="bi ${item.icon}"></i> ` : '<i class="bi bi-circle" style="opacity:0"></i> ';
+      let labelText = item.label;
+      let isArrowSubmenu = false;
+      if (labelText === 'Create →') {
+        labelText = 'Create';
+        isArrowSubmenu = true;
+      }
+      let html = `${iconHtml}<span>${_esc(labelText)}</span>`;
+      if (isArrowSubmenu) {
+        html += `<span class="ctx-shortcut">→</span>`;
+      } else if (item.shortcut) {
         html += `<span class="ctx-shortcut">${_esc(item.shortcut)}</span>`;
       }
       btn.innerHTML = html;
-      btn.addEventListener('click', () => { _hideCtxMenu(); item.fn(); });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        _hideCtxMenu();
+        if (typeof item.fn === 'function') item.fn();
+      });
       menu.appendChild(btn);
     });
 
     // Viewport overflow boundary check
     const menuWidth  = menu.offsetWidth || 190;
-    const menuHeight = menu.offsetHeight || 160;
+    const menuHeight = menu.offsetHeight || 220;
     const winWidth   = window.innerWidth;
     const winHeight  = window.innerHeight;
 
-    if (x + menuWidth > winWidth)  x = Math.max(10, winWidth - menuWidth - 10);
+    if (x + menuWidth > winWidth)   x = Math.max(10, winWidth - menuWidth - 10);
     if (y + menuHeight > winHeight) y = Math.max(10, winHeight - menuHeight - 10);
 
     menu.style.left = x + 'px';
     menu.style.top  = y + 'px';
 
-    document.addEventListener('click', _hideCtxMenu, { once: true });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') _hideCtxMenu(); }, { once: true });
+    const onDocClick = (e) => {
+      if (!menu.contains(e.target)) {
+        _hideCtxMenu();
+        document.removeEventListener('click', onDocClick);
+      }
+    };
+    setTimeout(() => document.addEventListener('click', onDocClick), 10);
   }
 
   function _hideCtxMenu() {

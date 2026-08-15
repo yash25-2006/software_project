@@ -144,28 +144,40 @@ const DataGrid = (() => {
     // Body
     const tbody = table.createTBody();
     const offset = _state.page * PAGE_SIZE;
-    slice.forEach((row, i) => {
+    if (slice.length === 0) {
       const tr = tbody.insertRow();
-      tr.className = i % 2 === 0 ? 'grid-row-even' : 'grid-row-odd';
+      const td = tr.insertCell();
+      td.colSpan = _state.columns.length + 1;
+      td.className = 'grid-cell grid-empty-cell';
+      td.style.textAlign = 'center';
+      td.style.padding = '20px';
+      td.style.color = 'var(--text-muted)';
+      td.style.fontStyle = 'italic';
+      td.textContent = 'No rows found.';
+    } else {
+      slice.forEach((row, i) => {
+        const tr = tbody.insertRow();
+        tr.className = i % 2 === 0 ? 'grid-row-even' : 'grid-row-odd';
 
-      // Row number
-      const tdNum = tr.insertCell();
-      tdNum.className = 'grid-cell grid-cell-num';
-      tdNum.textContent = offset + i + 1;
+        // Row number
+        const tdNum = tr.insertCell();
+        tdNum.className = 'grid-cell grid-cell-num';
+        tdNum.textContent = offset + i + 1;
 
-      _state.columns.forEach(col => {
-        const td = tr.insertCell();
-        td.className = 'grid-cell';
-        const v = row[col];
-        if (v === null || v === undefined) {
-          td.innerHTML = '<span class="grid-null">NULL</span>';
-        } else {
-          const str = typeof v === 'object' ? JSON.stringify(v) : String(v);
-          td.textContent = str.length > 300 ? str.slice(0, 300) + '…' : str;
-          if (str.length > 300) td.title = str;
-        }
+        _state.columns.forEach(col => {
+          const td = tr.insertCell();
+          td.className = 'grid-cell';
+          const v = row[col];
+          if (v === null || v === undefined) {
+            td.innerHTML = '<span class="grid-null">NULL</span>';
+          } else {
+            const str = typeof v === 'object' ? JSON.stringify(v) : String(v);
+            td.textContent = str.length > 300 ? str.slice(0, 300) + '…' : str;
+            if (str.length > 300) td.title = str;
+          }
+        });
       });
-    });
+    }
 
     table.appendChild(thead);
     table.appendChild(tbody);

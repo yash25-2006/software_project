@@ -840,7 +840,11 @@ const ObjectTree = (() => {
 
     label.addEventListener('click', () => {
       _selectNode(label, el);
-      _toggleLazy(el, childWrap, () => _loadTableColumns(item, dbname, childWrap));
+      if (item.type === 'table' || item.type === 'view') {
+        _onTableClick(item, dbname, el, childWrap);
+      } else {
+        _toggleLazy(el, childWrap, () => _loadTableColumns(item, dbname, childWrap));
+      }
     });
     label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
     return el;
@@ -848,24 +852,70 @@ const ObjectTree = (() => {
 
   async function _onTableClick(item, dbname, el, childWrap) {
     const activeDb = dbname || item._dbname || PG.AppState.dbname || 'postgres';
-    const schema = item._schema || el?.dataset?.schema || 'public';
-    const tableName = item.name;
+    
+    // Resolve schema safely
+    let schema = item._schema || el?.dataset?.schema;
+    if (!schema && el) {
+      const schemaNode = el.closest('.tree-node[data-type="schema"]');
+      if (schemaNode) schema = schemaNode.dataset.name;
+    }
+    schema = schema || 'public';
 
-    // Activate node
+    const tableName = item.name;
+    const safeSchema = `"${schema.replace(/"/g, '""')}"`;
+    const safeTable = `"${tableName.replace(/"/g, '""')}"`;
+    const fullTableName = `${safeSchema}.${safeTable}`;
+    const generatedSql = `SELECT *\nFROM ${fullTableName};`;
+
+    // 1. Highlight clicked table node using existing active behavior
     if (el) _selectNode(el.querySelector?.('.label-row'), el);
     PG.EventBus.emit('tree:select', item);
 
-    // Load rows into grid
-    const res = await PG.apiGet('/api/table_rows', { dbname: activeDb, schema, table: tableName, limit: 500 });
-    if (res.status === 'ok') {
-      DataGrid.render(res.rows, 'gridContainer');
-      document.querySelectorAll('[data-result-tab]').forEach(t => t.classList.toggle('active', t.getAttribute('data-result-tab') === 'grid'));
-      document.querySelectorAll('.result-view').forEach(v => v.classList.toggle('active', v.getAttribute('data-result-view') === 'grid'));
-      Notify.info(`Loaded ${tableName}`);
+    // 2. Ensure SQL workspace page is active & activate existing query.sql editor tab
+    if (typeof Panels !== 'undefined') {
+      if (typeof Panels.setWorkspacePage === 'function') Panels.setWorkspacePage('sql');
+      if (typeof Panels.activateWorkspaceDocument === 'function') Panels.activateWorkspaceDocument('query.sql');
     }
 
-    // Lazy-expand column info
-    if (childWrap && el) {
+    // 3. Populate existing query.sql editor with SELECT * FROM "schema"."table";
+    const queryDoc = window.workspaceDocs?.get?.('query.sql');
+    if (queryDoc) {
+      queryDoc.content = generatedSql;
+      queryDoc.meta = `${schema}.${tableName}`;
+    }
+    if (window.editor && typeof window.editor.setValue === 'function') {
+      window.editor.setValue(generatedSql);
+    }
+
+    // 4. Update breadcrumb header
+    const bcDb = document.getElementById('bcDb');
+    if (bcDb) {
+      const iconCls = item.type === 'view' ? 'bi-eye-fill' : 'bi-table';
+      bcDb.innerHTML = `<i class="bi ${iconCls}" style="color:var(--accent-blue);"></i> <strong style="color:var(--text-primary); font-size:12px;">${_esc(tableName)}</strong> <span style="color:var(--text-muted); font-size:11px; margin-left:6px;">(${_esc(schema)}.${_esc(tableName)})</span>`;
+    }
+
+    // 5. Automatically execute generated SELECT query & populate existing Table results section
+    if (typeof SqlEditor !== 'undefined' && typeof SqlEditor.executeSql === 'function') {
+      await SqlEditor.executeSql(generatedSql, { dbname: activeDb });
+    } else {
+      try {
+        const res = await PG.apiPost('/api/execute', { sql: generatedSql, dbname: activeDb });
+        if (res.status === 'ok' && res.result) {
+          DataGrid.render(res.result, 'gridContainer');
+          document.querySelectorAll('[data-result-tab]').forEach(t => t.classList.toggle('active', t.getAttribute('data-result-tab') === 'grid'));
+          document.querySelectorAll('.result-view').forEach(v => v.classList.toggle('active', v.getAttribute('data-result-view') === 'grid'));
+          const statusRows = document.getElementById('statusRows');
+          if (statusRows) statusRows.textContent = `${res.result.rows?.length || 0} rows`;
+        } else {
+          Notify.error(res.error || 'Failed to execute table query');
+        }
+      } catch (e) {
+        Notify.error(String(e));
+      }
+    }
+
+    // 6. Lazy-expand column info inside tree node if not already loaded
+    if (childWrap && el && !el.classList.contains('expanded')) {
       _toggleLazy(el, childWrap, () => _loadTableColumns(item, activeDb, childWrap));
     }
   }

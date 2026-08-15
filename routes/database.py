@@ -501,15 +501,17 @@ def api_table_rows():
     dbname = request.args.get('dbname')
     schema = request.args.get('schema')
     table = request.args.get('table')
-    limit = int(request.args.get('limit') or 100)
+    limit = int(request.args.get('limit') or 500)
     if not (dbname and schema and table):
         return jsonify({'status': 'error', 'error': 'missing parameters (dbname/schema/table)'}), 400
     try:
         sql_rows = f'SELECT * FROM {quote_ident(schema)}.{quote_ident(table)} LIMIT {limit}'
-        ok, rows = run_sql_db(sql_rows, dbname)
+        ok, res = run_sql_db(sql_rows, dbname)
         if not ok:
-            return jsonify({'status': 'error', 'error': rows}), 400
-        return jsonify({'status': 'ok', 'rows': rows})
+            return jsonify({'status': 'error', 'error': res}), 400
+        cols = res.get('columns', []) if isinstance(res, dict) else []
+        rows = res.get('rows', []) if isinstance(res, dict) else (res if isinstance(res, list) else [])
+        return jsonify({'status': 'ok', 'columns': cols, 'rows': rows})
     except Exception as exc:
         return jsonify({'status': 'error', 'error': str(exc)}), 500
 

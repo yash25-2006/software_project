@@ -838,6 +838,13 @@ const ObjectTree = (() => {
       _handleTreeContextMenu(e, label, el);
     });
 
+    caret.addEventListener('click', e => {
+      e.stopPropagation();
+      _selectNode(label, el);
+      const activeDb = dbname || item._dbname || PG.AppState.dbname || 'postgres';
+      _toggleLazy(el, childWrap, () => _loadTableColumns(item, activeDb, childWrap));
+    });
+
     label.addEventListener('click', () => {
       _selectNode(label, el);
       if (item.type === 'table' || item.type === 'view') {

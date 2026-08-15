@@ -342,10 +342,19 @@ const Panels = (() => {
       }
     });
 
-    // Profile tab — always visible, toggle active; unhide if previously closed
+    // Profile tab — handle closed state & active state
     const profileTab = document.getElementById('profileTab');
     if (profileTab) {
-      if (page === 'profile') profileTab.hidden = false;
+      if (page === 'profile') {
+        delete profileTab.dataset.userClosed;
+        profileTab.hidden = false;
+        profileTab.style.display = '';
+        profileTab.classList.remove('hidden');
+      } else if (profileTab.dataset.userClosed === '1') {
+        profileTab.hidden = true;
+        profileTab.style.display = 'none';
+        profileTab.classList.add('hidden');
+      }
       profileTab.classList.toggle('active', page === 'profile');
     }
 
@@ -363,15 +372,21 @@ const Panels = (() => {
   window.setWorkspacePage = setWorkspacePage;
 
   /* ── Document tabs ───────────────────────────────────────── */
-  function openWorkspaceDocument({ id, title, meta, content, language = 'sql', insertable = false, readOnly = true, closable, iconClass = 'bi-file-earmark-code' } = {}) {
-    if (activePage === 'sql') _syncDocFromEditor();
+  function openWorkspaceDocument({ id, title, meta, content, language = 'sql', insertable = false, readOnly = false, closable, iconClass = 'bi-file-earmark-code' } = {}) {
+    if (activePage === 'sql' && activeDocId) _syncDocFromEditor();
     const docId = id || title || `doc-${Date.now()}`;
     workspaceDocs.set(docId, {
       id: docId, title: title || docId, meta: meta || title || docId,
-      content: String(content ?? ''), language, insertable: Boolean(insertable),
-      readOnly: Boolean(readOnly), closable: closable !== false && docId !== 'query.sql',
+      content: String(content ?? (docId === 'query.sql' ? DEFAULT_SQL : '-- SQL Query\n\n')),
+      language, insertable: Boolean(insertable),
+      readOnly: Boolean(readOnly), closable: closable !== false,
       iconClass,
     });
+    if (docId === 'query.sql') {
+      const qTab = document.getElementById('queryTab');
+      if (qTab) qTab.hidden = false;
+    }
+    _hideEmptyWorkspaceState();
     activeDocId = docId;
     if (activePage !== 'sql') { setWorkspacePage('sql'); return; }
     _renderTabs();
@@ -380,7 +395,8 @@ const Panels = (() => {
 
   function activateWorkspaceDocument(docId) {
     if (!workspaceDocs.has(docId)) return;
-    if (activePage === 'sql') _syncDocFromEditor();
+    if (activePage === 'sql' && activeDocId) _syncDocFromEditor();
+    _hideEmptyWorkspaceState();
     activeDocId = docId;
     if (activePage !== 'sql') { setWorkspacePage('sql'); return; }
     _renderTabs();
@@ -388,15 +404,57 @@ const Panels = (() => {
   }
 
   function closeWorkspaceDocument(docId) {
-    if (docId === 'query.sql' || !workspaceDocs.has(docId)) return;
-    if (activePage === 'sql') _syncDocFromEditor();
+    if (!workspaceDocs.has(docId)) return;
+    if (activePage === 'sql' && activeDocId) _syncDocFromEditor();
     const keys     = Array.from(workspaceDocs.keys());
     const idx      = keys.indexOf(docId);
-    const fallback = keys[idx - 1] || keys[idx + 1] || 'query.sql';
+    const fallback = keys[idx - 1] || keys[idx + 1] || null;
     workspaceDocs.delete(docId);
-    if (activeDocId === docId) activeDocId = workspaceDocs.has(fallback) ? fallback : 'query.sql';
-    _renderTabs();
-    if (activePage === 'sql') _applyDocToEditor(workspaceDocs.get(activeDocId));
+
+    if (docId === 'query.sql') {
+      const qTab = document.getElementById('queryTab');
+      if (qTab) qTab.hidden = true;
+    }
+
+    if (fallback && workspaceDocs.has(fallback)) {
+      activeDocId = fallback;
+      _renderTabs();
+      if (activePage === 'sql') _applyDocToEditor(workspaceDocs.get(activeDocId));
+    } else {
+      activeDocId = null;
+      _renderTabs();
+      _showEmptyWorkspaceState();
+    }
+  }
+
+  function _showEmptyWorkspaceState() {
+    const editorArea = document.getElementById('editorArea');
+    let emptyArea = document.getElementById('emptyWorkspaceArea');
+    if (!emptyArea && editorArea && editorArea.parentElement) {
+      emptyArea = document.createElement('div');
+      emptyArea.id = 'emptyWorkspaceArea';
+      emptyArea.className = 'workspace-empty-hint';
+      emptyArea.innerHTML = `
+        <div class="tree-empty-card" style="margin: 40px auto; max-width: 340px;">
+          <i class="bi bi-file-earmark-code tree-empty-icon"></i>
+          <span class="tree-empty-title">No SQL Editor Open</span>
+          <span class="tree-empty-desc">Click the <b style="color:var(--accent-blue)">+</b> button or double-click an object in Object Explorer to open a query.</span>
+          <button class="btn btn-primary btn-sm" style="margin-top:8px;" onclick="Panels.openWorkspaceDocument({id:'query.sql', title:'query.sql'})">
+            <i class="bi bi-plus-lg"></i> New Query Tab
+          </button>
+        </div>
+      `;
+      editorArea.parentElement.appendChild(emptyArea);
+    }
+    if (editorArea) editorArea.style.display = 'none';
+    if (emptyArea) emptyArea.style.display = 'flex';
+  }
+
+  function _hideEmptyWorkspaceState() {
+    const editorArea = document.getElementById('editorArea');
+    const emptyArea = document.getElementById('emptyWorkspaceArea');
+    if (editorArea) editorArea.style.display = 'flex';
+    if (emptyArea) emptyArea.style.display = 'none';
   }
 
   /* ── Tab rendering ───────────────────────────────────────── */
@@ -472,34 +530,60 @@ const Panels = (() => {
   let _tabsInitialized = false;
   function initTabs() {
     const queryTab = document.getElementById('queryTab');
-    if (queryTab && !_tabsInitialized) queryTab.addEventListener('click', () => activateWorkspaceDocument('query.sql'));
-    const profileTab = document.getElementById('profileTab');
-    if (profileTab) {
-      if (!_tabsInitialized) profileTab.addEventListener('click', () => setWorkspacePage('profile'));
-
-      // Ensure ONLY ONE close (×) button exists on profileTab
-      if (!profileTab.querySelector('.tab-close')) {
-        const closeBtn = document.createElement('button');
-        closeBtn.type = 'button';
-        closeBtn.className = 'tab-close';
-        closeBtn.title = 'Close AI Assistant tab';
-        closeBtn.innerHTML = '<i class="bi bi-x-lg"></i>';
-        closeBtn.addEventListener('click', e => {
-          e.stopPropagation();
-          profileTab.hidden = true;
-          setWorkspacePage('sql');
-        });
-        profileTab.appendChild(closeBtn);
-      }
-      // Remove any duplicate close buttons if more than one exists
-      const closeBtns = profileTab.querySelectorAll('.tab-close');
-      for (let i = 1; i < closeBtns.length; i++) {
-        closeBtns[i].remove();
-      }
+    if (queryTab && !_tabsInitialized) {
+      queryTab.addEventListener('click', e => {
+        if (e.target.closest('#closeQuerySqlBtn')) return;
+        activateWorkspaceDocument('query.sql');
+      });
     }
+    const closeQuerySqlBtn = document.getElementById('closeQuerySqlBtn');
+    if (closeQuerySqlBtn && !closeQuerySqlBtn._wired) {
+      closeQuerySqlBtn._wired = true;
+      closeQuerySqlBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        closeWorkspaceDocument('query.sql');
+      });
+    }
+
+    const profileTab = document.getElementById('profileTab');
+    if (profileTab && !_tabsInitialized) {
+      profileTab.addEventListener('click', e => {
+        if (e.target.closest('#closeProfileTabBtn')) return;
+        setWorkspacePage('profile');
+      });
+    }
+    const closeProfileTabBtn = document.getElementById('closeProfileTabBtn');
+    if (closeProfileTabBtn && !closeProfileTabBtn._wired) {
+      closeProfileTabBtn._wired = true;
+      closeProfileTabBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (profileTab) {
+          profileTab.dataset.userClosed = '1';
+          profileTab.hidden = true;
+          profileTab.style.display = 'none';
+          profileTab.classList.add('hidden');
+        }
+        setWorkspacePage('sql');
+      });
+    }
+
+    const newTabBtn = document.getElementById('newTabBtn');
+    if (newTabBtn && !newTabBtn._wired) {
+      newTabBtn._wired = true;
+      newTabBtn.addEventListener('click', () => {
+        if (!workspaceDocs.has('query.sql')) {
+          openWorkspaceDocument({ id: 'query.sql', title: 'query.sql' });
+        } else {
+          const count = workspaceDocs.size;
+          const newId = `query-${count + 1}.sql`;
+          openWorkspaceDocument({ id: newId, title: newId });
+        }
+      });
+    }
+
     _tabsInitialized = true;
     _renderTabs();
-    _applyDocToEditor(workspaceDocs.get(activeDocId));
+    if (activeDocId) _applyDocToEditor(workspaceDocs.get(activeDocId));
     restoreCopilotPanelState();
   }
 

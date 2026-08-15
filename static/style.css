@@ -1107,6 +1107,9 @@ mark.tree-match {
   white-space: nowrap;
   transition: all var(--transition-fast);
 }
+.tab[hidden], .tab.hidden {
+  display: none !important;
+}
 .tab:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
@@ -1135,17 +1138,34 @@ mark.tree-match {
   background: transparent;
   border: none;
   color: var(--text-muted);
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  display: flex;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  padding: 0;
+  margin-left: 4px;
+  flex-shrink: 0;
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 .tab-close:hover {
-  background: rgba(255,255,255,0.1);
+  background: rgba(255, 255, 255, 0.15);
   color: var(--text-primary);
+}
+.tab-close svg, .tab-close i {
+  width: 12px;
+  height: 12px;
+  font-size: 12px;
+}
+.workspace-empty-hint {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-main);
+  padding: 24px;
 }
 .tab-doc-tabs {
   display: flex;
@@ -1725,13 +1745,13 @@ mark.tree-match {
    7. COMMAND PALETTE ROLL-DOWN DROPDOWN
 ═══════════════════════════════════════════════════════════════ */
 .palette-overlay {
-  position: absolute;
-  top: calc(100% + 6px);
+  position: fixed;
+  top: calc(var(--topbar-h, 48px) + 4px);
   left: 50%;
   transform: translateX(-50%);
   width: 520px;
   max-width: 90vw;
-  z-index: 1000;
+  z-index: 10000;
   opacity: 0;
   transition: opacity 150ms ease;
   pointer-events: none;

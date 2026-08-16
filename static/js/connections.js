@@ -315,6 +315,11 @@ window.Servers = (() => {
           PG.AppState.port      = port;
           PG.AppState.user      = user;
 
+          const statusDb = document.getElementById('statusDb');
+          if (statusDb) statusDb.textContent = 'Connected';
+          const statusDot = document.getElementById('statusDot');
+          if (statusDot) statusDot.className = 'status-dot status-dot--ok';
+
           if (typeof Connections !== 'undefined' && typeof Connections.save === 'function') {
             await Connections.save({ label, host, port, database: dbname, username: user, password });
           }

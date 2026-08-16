@@ -52,7 +52,9 @@ function initConnectionForm() {
 
           // Update status bar
           const statusDb = document.getElementById('statusDb');
-          if (statusDb) statusDb.textContent = `${dbname}@${host}:${port}`;
+          if (statusDb) statusDb.textContent = 'Connected';
+          const statusDot = document.getElementById('statusDot');
+          if (statusDot) statusDot.className = 'status-dot status-dot--ok';
           SqlEditor.setStatus('ok');
 
           // Update explorer badge
@@ -129,7 +131,9 @@ async function checkExistingConnection() {
       PG.AppState.port      = data.port   || 5432;
 
       const statusDb = document.getElementById('statusDb');
-      if (statusDb) statusDb.textContent = `${data.dbname}@${data.host}:${data.port}`;
+      if (statusDb) statusDb.textContent = 'Connected';
+      const statusDot = document.getElementById('statusDot');
+      if (statusDot) statusDot.className = 'status-dot status-dot--ok';
 
       const statusEl = document.getElementById('connectStatus');
       if (statusEl) { statusEl.textContent = `Connected to ${data.dbname}`; statusEl.className = 'ok'; }

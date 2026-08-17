@@ -296,11 +296,23 @@ document.addEventListener('DOMContentLoaded', async () => {
   initSearchPanel();
   initTablesBtn();
   initAdminPanel();
+  
+  // Surgically added Histogram Init!
+  initHistogramPanel();
+  
   registerCommands();
 
-  // Check if already connected from server
-  checkExistingConnection();
-
+  // Check if already connected from server, and force a seamless auto-connect if not!
+  checkExistingConnection().then(() => {
+    if (!PG.AppState.connected) {
+      const connectBtn = document.getElementById('connectBtn');
+      if (connectBtn) {
+        console.log("Initiating Zero-Click Startup...");
+        connectBtn.click(); // Automatically clicks connect for the customer
+      }
+    }
+  });
+  
   // Register command palette trigger button
   const cpBtn = document.getElementById('commandPaletteBtn');
   if (cpBtn) cpBtn.addEventListener('click', () => CommandPalette.open());
@@ -318,3 +330,97 @@ window.addEventListener('pg-editor-ready', () => {
     window.lucide.createIcons();
   }
 });
+
+/* ── THE NUCLEAR OVERRIDE: Histogram Panel ──────────── */
+// Listen to ALL sidebar buttons to handle proper hiding and cache clearing
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.activity-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const histPanel = document.getElementById('sidebarPanel-histogram');
+      const histBody = document.getElementById('histogramBody');
+      
+      if (btn.id === 'activityBtn-histogram') {
+        // If they click Histogram, open it and fetch data
+        forceOpenHistogram();
+      } else {
+        // If they click ANY OTHER TAB (like Object Explorer):
+        // 1. Hide the histogram panel so they don't stack
+        if (histPanel) histPanel.hidden = true;
+        // 2. Clear the cache immediately
+        if (histBody) histBody.innerHTML = '<div class="tree-hint">Click the Histogram icon to load data...</div>';
+      }
+    });
+  });
+});
+
+async function forceOpenHistogram() {
+  // 1. FORCE THE UI
+  document.querySelectorAll('.sidebar-panel').forEach(p => p.hidden = true);
+  document.querySelectorAll('.activity-btn').forEach(btn => btn.classList.remove('active'));
+  
+  const histBtn = document.getElementById('activityBtn-histogram');
+  if (histBtn) histBtn.classList.add('active');
+  
+  const histPanel = document.getElementById('sidebarPanel-histogram');
+  if (histPanel) histPanel.hidden = false;
+
+  // 2. FETCH THE DATA
+  const container = document.getElementById('histogramBody');
+  if (!container) return; 
+  
+  container.innerHTML = '<div class="tree-loading-line">Fetching table connections...</div>';
+  
+  try {
+    const dbInputField = document.getElementById('dbname');
+    const activeDb = (dbInputField && dbInputField.value) ? dbInputField.value : 'postgres';
+    
+    const data = await PG.apiGet(`/api/histogram?dbname=${encodeURIComponent(activeDb)}`);
+    
+    if (data.status !== 'ok') { 
+      container.innerHTML = `<div class="tree-hint error" style="color: red;">Backend Error: ${data.error}</div>`; 
+      return; 
+    }
+    
+    const rows = data.data || [];
+    if (!rows.length) { 
+      container.innerHTML = '<div class="history-empty">No table connections (Foreign Keys) found.</div>'; 
+      return; 
+    }
+    
+    // 3. DRAW THE BRACKETS
+    container.innerHTML = '';
+    rows.forEach(row => {
+      let connList = [];
+      if (Array.isArray(row.connections)) {
+        connList = row.connections;
+      } else if (typeof row.connections === 'string') {
+        connList = row.connections.replace(/[{}]/g, '').split(',').map(s => s.trim().replace(/"/g, ''));
+      }
+
+      const el = document.createElement('div');
+      el.style.marginBottom = '10px';
+      el.innerHTML = `
+        <div style="display: flex; align-items: center; padding: 15px 10px; border-bottom: 1px solid var(--border-color);">
+          <div style="display: flex; flex-direction: column; text-align: right; font-weight: 600; color: var(--text-color);">
+            ${connList.map(c => `<div style="padding: 2px 0;">${c}</div>`).join('')}
+          </div>
+          <div style="font-size: 50px; font-weight: 200; margin: 0 15px; color: var(--accent-color); display: flex; align-items: center; line-height: 0.5;">
+            }
+          </div>
+          <div style="color: var(--text-muted); font-size: 14px; font-weight: 600;">
+            <i data-lucide="table" style="width: 14px; height: 14px; margin-right: 4px;"></i>
+            ${row.file_name}
+          </div>
+        </div>
+      `;
+      container.appendChild(el);
+    });
+    
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
+    }
+    
+  } catch (e) {
+    container.innerHTML = `<div class="tree-hint error" style="color: red;">${String(e)}</div>`;
+  }
+}

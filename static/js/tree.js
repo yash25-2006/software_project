@@ -176,7 +176,7 @@ const ObjectTree = (() => {
         }
         case 'ArrowRight': {
           if (!currentNode || !currentLabel) break;
-          const isExpandable = ['folder', 'schema', 'table', 'view', 'database', 'server'].includes(currentNode.dataset.type);
+          const isExpandable = ['folder', 'schema', 'view', 'database', 'server'].includes(currentNode.dataset.type);
           if (isExpandable) {
             e.preventDefault();
             if (!currentNode.classList.contains('expanded')) {
@@ -808,6 +808,42 @@ const ObjectTree = (() => {
     }
   }
 
+  function _makeTableLeaf(item, dbname) {
+    const el = document.createElement('div');
+    el.className = 'tree-node tree-leaf';
+    el.dataset.type   = 'table';
+    el.dataset.name   = item.name;
+    el.dataset.dbname = dbname;
+    el.dataset.schema = item._schema || 'public';
+    el._itemData      = item;
+
+    const label = document.createElement('div');
+    label.className = 'label-row';
+    label.tabIndex  = 0;
+    label.style.cursor = 'pointer';
+
+    const caret  = _mkEl('i', 'bi bi-chevron-right tree-caret');
+    caret.style.visibility = 'hidden';
+    const icon   = _mkEl('i', `bi bi-table tree-icon tree-icon-table`);
+    const nameEl = _mkEl('span', 'tree-label');
+    nameEl.textContent = item.name;
+    label.append(caret, icon, nameEl);
+    el.appendChild(label);
+
+    label.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      _selectNode(label, el, true);
+      _handleTreeContextMenu(e, label, el);
+    });
+
+    label.addEventListener('click', () => {
+      _selectNode(label, el);
+      _onTableClick(item, dbname, el, null);
+    });
+    label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
+    return el;
+  }
+
   function _makeLazyLeaf(item, dbname) {
     const el = document.createElement('div');
     el.className = 'tree-node';
@@ -1155,8 +1191,10 @@ const ObjectTree = (() => {
     item._dbname = item._dbname || dbname;
     // Folders and schemas are always expandable, even when empty
     if (item.type === 'folder' || item.type === 'schema') return _makeEagerFolder(item, dbname);
-    // Tables and views: lazy-expandable (loads columns on click)
-    if (item.type === 'table' || item.type === 'view') return _makeLazyLeaf(item, dbname);
+    // Tables: non-expandable leaf (shows table name only, no caret, no child metadata)
+    if (item.type === 'table') return _makeTableLeaf(item, dbname);
+    // Views: lazy-expandable (loads columns on click)
+    if (item.type === 'view')  return _makeLazyLeaf(item, dbname);
     // Functions, procedures: interactive leaf (shows DDL)
     if (item.type === 'function' || item.type === 'procedure') return _makeFunctionLeaf(item, dbname);
     // Triggers: interactive leaf (shows DDL)
@@ -1481,7 +1519,7 @@ const ObjectTree = (() => {
       openWorkspaceDocument({
         id: `query:${db}`,
         title: `query_${db}.sql`,
-        content: `-- Query Tool [${db}.${s}]\n\nSELECT * FROM information_schema.tables WHERE table_schema = '${s}';\n`,
+        content: '',
         language: 'sql',
         readOnly: false,
         iconClass: 'bi-database'
@@ -1587,6 +1625,31 @@ const ObjectTree = (() => {
         }
       })
       .catch(e => Notify.error(String(e)));
+  }
+
+  async function _actionTableScript(tableName, schema, dbname) {
+    const s = schema || 'public';
+    const db = dbname || PG.AppState.dbname || 'postgres';
+    try {
+      const r = await PG.apiGet('/api/table_def', { dbname: db, schema: s, table: tableName });
+      const ddl = (r.status === 'ok' && r.ddl) ? r.ddl : `CREATE TABLE "${s}"."${tableName}" (\n  -- Table definition\n);\n`;
+
+      if (typeof Panels !== 'undefined') {
+        if (typeof Panels.setWorkspacePage === 'function') Panels.setWorkspacePage('sql');
+        if (typeof Panels.activateWorkspaceDocument === 'function') Panels.activateWorkspaceDocument('query.sql');
+      }
+      const queryDoc = window.workspaceDocs?.get?.('query.sql');
+      if (queryDoc) {
+        queryDoc.content = ddl;
+        queryDoc.meta = `${s}.${tableName}`;
+      }
+      if (window.editor && typeof window.editor.setValue === 'function') {
+        window.editor.setValue(ddl);
+      }
+      Notify.success(`Loaded script for table "${tableName}"`);
+    } catch (e) {
+      Notify.error(`Failed to load script for "${tableName}": ${String(e)}`);
+    }
   }
 
   function _actionCreateScript(schema, dbname) {
@@ -1745,7 +1808,7 @@ const ObjectTree = (() => {
       _showCtxMenu(e.pageX, e.pageY, [
         { label: 'Reload', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
         { label: 'Truncate', icon: 'bi-x-circle', fn: () => _actionTruncate(nodeName, schema, dbname) },
-        { label: 'Create', icon: 'bi-plus-circle', fn: () => _actionCreate('Tables', schema, dbname) },
+        { label: 'Script', icon: 'bi-plus-circle', fn: () => _actionTableScript(nodeName, schema, dbname) },
         { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
       ]);
       return;

@@ -15,16 +15,19 @@
       <span id="closeProfileTabBtn" class="tab-close" title="Close AI Assistant tab (×)"><i data-lucide="x"></i></span>
     </button>
     <div class="tab-spacer"></div>
-    <button id="workspaceDocActionBtn" class="btn btn-xs btn-primary tab-action-btn" hidden>
+    
+    <!-- Insert SQL Button (Hidden safely) -->
+    <button id="workspaceDocActionBtn" class="btn btn-xs btn-primary tab-action-btn" hidden style="display: none;">
       <i data-lucide="check-check"></i> Insert SQL
     </button>
+    
     <button id="newTabBtn" class="tab-new-btn" title="New SQL Tab (Ctrl+N)">
       <i data-lucide="plus"></i>
     </button>
   </div>
 
-  <!-- Breadcrumb -->
-  <div class="breadcrumb-bar">
+  <!-- Breadcrumb (Hidden safely) -->
+  <div class="breadcrumb-bar" style="display: none;">
     <span class="bc-segment"><i data-lucide="database" style="width:14px;height:14px"></i></span>
     <span class="bc-sep"><i data-lucide="chevron-right" style="width:12px;height:12px"></i></span>
     <span id="bcDb" class="bc-segment">no database</span>
@@ -35,23 +38,31 @@
     <div id="editorArea" class="editor-area">
       <div id="editorToolbar" class="editor-toolbar">
         <div class="toolbar-left">
+          
+          <!-- Run Button (Kept visible) -->
           <button id="execBtn" class="btn btn-primary btn-sm" title="Run Query (F5 / Ctrl+Enter)">
             <i data-lucide="play"></i> Run
           </button>
-          <button id="runSelectionBtn" class="btn btn-secondary btn-sm" title="Run Selection (F8)">
+          
+          <!-- 4 Extra Functions & Dividers (Hidden safely) -->
+          <button id="runSelectionBtn" class="btn btn-secondary btn-sm" title="Run Selection (F8)" style="display: none;">
             <i data-lucide="circle-play"></i> Selection
           </button>
-          <div class="toolbar-sep"></div>
-          <button id="explainBtn" class="btn btn-secondary btn-sm" title="Explain (Ctrl+Shift+E)">
+          <div class="toolbar-sep" style="display: none;"></div>
+          
+          <button id="explainBtn" class="btn btn-secondary btn-sm" title="Explain (Ctrl+Shift+E)" style="display: none;">
             <i data-lucide="git-branch"></i> Explain
           </button>
-          <button id="explainAnalyzeBtn" class="btn btn-secondary btn-sm" title="Explain Analyze">
+          
+          <button id="explainAnalyzeBtn" class="btn btn-secondary btn-sm" title="Explain Analyze" style="display: none;">
             <i data-lucide="chart-no-axes-combined"></i> Analyze
           </button>
-          <div class="toolbar-sep"></div>
-          <button id="formatBtn" class="btn btn-secondary btn-sm" title="Format SQL (Ctrl+Shift+F)">
+          <div class="toolbar-sep" style="display: none;"></div>
+          
+          <button id="formatBtn" class="btn btn-secondary btn-sm" title="Format SQL (Ctrl+Shift+F)" style="display: none;">
             <i data-lucide="align-left"></i> Format
           </button>
+
         </div>
         <div class="toolbar-right">
           <span id="statusRows" class="toolbar-stat"></span>

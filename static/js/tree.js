@@ -83,12 +83,29 @@ const ObjectTree = (() => {
   }
 
   /* ── Init ────────────────────────────────────────────── */
+  let _serversRootNode = null;
+
+  function _ensureServersRoot() {
+    if (!_container) return null;
+    if (!_serversRootNode) {
+      _serversRootNode = _makeGroupNode('Servers', 'bi-server', 'tree-icon-server-group');
+    }
+    if (!_container.contains(_serversRootNode.el)) {
+      _container.innerHTML = '';
+      _container.appendChild(_serversRootNode.el);
+    }
+    return _serversRootNode;
+  }
+
   function init(containerId = 'treeContainer') {
     _container = document.getElementById(containerId);
     if (!_container) return;
     _restoreExpanded();
 
     _bindKeyboardNavigation();
+
+    // Render permanent Servers root node immediately so it is visible from the start
+    _ensureServersRoot();
 
     const btn = document.getElementById('refreshExplorerBtn');
     if (btn) {
@@ -132,6 +149,9 @@ const ObjectTree = (() => {
       _selectNode(row, node, true);
       _handleTreeContextMenu(e, row, node);
     });
+
+    // Populate server children asynchronously
+    load();
   }
 
   function _bindKeyboardNavigation() {
@@ -368,7 +388,7 @@ const ObjectTree = (() => {
   /* ── Load ────────────────────────────────────────────── */
   async function load() {
     if (!_container) return;
-    _container.innerHTML = '<div class="tree-loading-line"><i class="bi bi-hourglass-split spin"></i> Loading…</div>';
+    const root = _ensureServersRoot();
 
     // Get registered servers
     let servers = [];
@@ -403,18 +423,15 @@ const ObjectTree = (() => {
       if (st.connected) sessionCfg = st;
     } catch (_) {}
 
-    _container.innerHTML = '';
-
-    // ── Build "Servers" root group ──────────────────────
-    const serversRoot = _makeGroupNode('Servers', 'bi-server', 'tree-icon-server-group');
+    const childWrap = root.childWrap;
+    childWrap.innerHTML = '';
 
     // Registered / Saved servers
-    const hasServers = servers.length > 0;
     servers.forEach(sv => {
       const isConn = sessionCfg && (sv.host === sessionCfg.host) &&
                      (String(sv.port || 5432) === String(sessionCfg.port));
       const svNode = _makeServerNode(sv, isConn ? sessionCfg : null);
-      serversRoot.childWrap.appendChild(svNode);
+      childWrap.appendChild(svNode);
     });
 
     // If connected via session and no matching server in list
@@ -423,26 +440,7 @@ const ObjectTree = (() => {
         sv.host === sessionCfg.host && String(sv.port || 5432) === String(sessionCfg.port));
       if (!alreadyShown) {
         const adHoc = { id: null, label: `${sessionCfg.host}:${sessionCfg.port}`, host: sessionCfg.host, port: sessionCfg.port, user: sessionCfg.user };
-        serversRoot.childWrap.appendChild(_makeServerNode(adHoc, sessionCfg));
-      }
-    }
-
-    // Default server node if no servers and no active session connection
-    if (!hasServers && !sessionCfg) {
-      const defaultSv = { id: 'default', label: 'localhost:5432', host: 'localhost', port: 5432, user: 'postgres', dbname: 'postgres' };
-      serversRoot.childWrap.appendChild(_makeServerNode(defaultSv, null));
-    }
-
-    _container.appendChild(serversRoot.el);
-
-    // Expand the Servers group by default
-    _expandNode(serversRoot.el);
-
-    // If there's a connected server, auto-expand its node
-    if (sessionCfg) {
-      const connNode = serversRoot.childWrap.querySelector('.tree-node[data-type="server"]');
-      if (connNode && !connNode._loaded) {
-        connNode.querySelector('.label-row')?.click();
+        childWrap.appendChild(_makeServerNode(adHoc, sessionCfg));
       }
     }
 
@@ -469,14 +467,22 @@ const ObjectTree = (() => {
 
     label.append(caret, icon, span);
 
-    // Right-click: Create > Server
+    // Right-click: Create / Connect Server
     label.addEventListener('contextmenu', e => {
       e.preventDefault();
       _showCtxMenu(e.pageX, e.pageY, [
         { label: 'Create Server', icon: 'bi-plus-circle-fill', fn: () => Servers.openModal() },
+        { label: 'Connect to Server', icon: 'bi-plug-fill', fn: () => {
+          if (typeof Panels !== 'undefined') Panels.switchSidebarPanel('connect');
+        }},
         { sep: true },
         { label: 'Refresh', icon: 'bi-arrow-clockwise', fn: () => load() },
       ]);
+    });
+    caret.addEventListener('click', e => {
+      e.stopPropagation();
+      _selectNode(label, el);
+      _toggleExpanded(el);
     });
     label.addEventListener('click', () => {
       _selectNode(label, el);
@@ -558,6 +564,17 @@ const ObjectTree = (() => {
       badge.title = 'Connected';
     }
 
+    caret.addEventListener('click', async e => {
+      e.stopPropagation();
+      _selectNode(label, el);
+      const isConn = el.classList.contains('sv-connected');
+      if (!isConn && !el._loaded) {
+        await _connectServer(sv, el, badge, childWrap);
+        return;
+      }
+      _toggleLazy(el, childWrap, () => _loadServerChildren(sv, childWrap, sessionCfg));
+    });
+
     // Click to expand / connect
     label.addEventListener('click', async () => {
       _selectNode(label, el);
@@ -571,8 +588,8 @@ const ObjectTree = (() => {
     });
     label.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') label.click(); });
 
-    // If already connected, load children lazily
-    if (connected) {
+    // If previously expanded by user, restore expanded state
+    if (_expandedPaths.has(el.dataset.name)) {
       _toggleLazy(el, childWrap, () => _loadServerChildren(sv, childWrap, sessionCfg));
     }
 
@@ -1439,6 +1456,12 @@ const ObjectTree = (() => {
     childWrap.className = 'children';
     el.appendChild(childWrap);
 
+    caret.addEventListener('click', e => {
+      e.stopPropagation();
+      _selectNode(label, el);
+      _toggleLazy(el, childWrap, loader);
+    });
+
     label.addEventListener('click', () => {
       _selectNode(label, el);
       _toggleLazy(el, childWrap, loader);
@@ -1612,19 +1635,50 @@ const ObjectTree = (() => {
       .catch(e => Notify.error(String(e)));
   }
 
-  function _actionTruncate(tableName, schema, dbname) {
+  async function _actionTruncate(tableName, schema, dbname) {
     const s = schema || 'public';
     const db = dbname || PG.AppState.dbname || 'postgres';
-    if (!confirm(`Are you sure you want to TRUNCATE table "${s}"."${tableName}"?`)) return;
-    PG.apiPost('/api/run_sql', { sql: `TRUNCATE TABLE "${s}"."${tableName}" RESTART IDENTITY CASCADE;`, dbname: db })
-      .then(r => {
-        if (r.status === 'ok') {
-          Notify.success(`Truncated table "${tableName}"`);
-        } else {
-          Notify.error(r.error || `Failed to truncate "${tableName}"`);
+    const safeSchema = `"${s.replace(/"/g, '""')}"`;
+    const safeTable = `"${tableName.replace(/"/g, '""')}"`;
+    const sql = `TRUNCATE TABLE ${safeSchema}.${safeTable} RESTART IDENTITY CASCADE;`;
+    try {
+      const res = await PG.apiPost('/api/execute', { sql, dbname: db });
+      if (res.status === 'ok') {
+        Notify.success(`Truncated table "${tableName}"`);
+        const bcDb = document.getElementById('bcDb');
+        if (bcDb && bcDb.textContent.includes(tableName)) {
+          DataGrid.render({ columns: [], rows: [] }, 'gridContainer');
+          const statusRows = document.getElementById('statusRows');
+          if (statusRows) statusRows.textContent = '0 rows';
         }
-      })
-      .catch(e => Notify.error(String(e)));
+      } else {
+        Notify.error(res.error || `Failed to truncate table "${tableName}"`);
+      }
+    } catch (e) {
+      Notify.error(`Truncate failed: ${String(e)}`);
+    }
+  }
+
+  async function _actionDeleteTable(tableName, schema, dbname, node) {
+    const s = schema || 'public';
+    const db = dbname || PG.AppState.dbname || 'postgres';
+    const safeSchema = `"${s.replace(/"/g, '""')}"`;
+    const safeTable = `"${tableName.replace(/"/g, '""')}"`;
+    const sql = `DROP TABLE IF EXISTS ${safeSchema}.${safeTable} CASCADE;`;
+    try {
+      const res = await PG.apiPost('/api/execute', { sql, dbname: db });
+      if (res.status === 'ok') {
+        Notify.success(`Deleted table "${tableName}"`);
+        if (node && node.parentNode) {
+          node.remove();
+        }
+        load();
+      } else {
+        Notify.error(res.error || `Failed to delete table "${tableName}"`);
+      }
+    } catch (e) {
+      Notify.error(`Delete table failed: ${String(e)}`);
+    }
   }
 
   async function _actionTableScript(tableName, schema, dbname) {
@@ -1808,6 +1862,7 @@ const ObjectTree = (() => {
       _showCtxMenu(e.pageX, e.pageY, [
         { label: 'Reload', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
         { label: 'Truncate', icon: 'bi-x-circle', fn: () => _actionTruncate(nodeName, schema, dbname) },
+        { label: 'Delete Table', icon: 'bi-trash-fill', fn: () => _actionDeleteTable(nodeName, schema, dbname, node) },
         { label: 'Script', icon: 'bi-plus-circle', fn: () => _actionTableScript(nodeName, schema, dbname) },
         { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
       ]);

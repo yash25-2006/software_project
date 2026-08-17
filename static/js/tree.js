@@ -1612,19 +1612,50 @@ const ObjectTree = (() => {
       .catch(e => Notify.error(String(e)));
   }
 
-  function _actionTruncate(tableName, schema, dbname) {
+  async function _actionTruncate(tableName, schema, dbname) {
     const s = schema || 'public';
     const db = dbname || PG.AppState.dbname || 'postgres';
-    if (!confirm(`Are you sure you want to TRUNCATE table "${s}"."${tableName}"?`)) return;
-    PG.apiPost('/api/run_sql', { sql: `TRUNCATE TABLE "${s}"."${tableName}" RESTART IDENTITY CASCADE;`, dbname: db })
-      .then(r => {
-        if (r.status === 'ok') {
-          Notify.success(`Truncated table "${tableName}"`);
-        } else {
-          Notify.error(r.error || `Failed to truncate "${tableName}"`);
+    const safeSchema = `"${s.replace(/"/g, '""')}"`;
+    const safeTable = `"${tableName.replace(/"/g, '""')}"`;
+    const sql = `TRUNCATE TABLE ${safeSchema}.${safeTable} RESTART IDENTITY CASCADE;`;
+    try {
+      const res = await PG.apiPost('/api/execute', { sql, dbname: db });
+      if (res.status === 'ok') {
+        Notify.success(`Truncated table "${tableName}"`);
+        const bcDb = document.getElementById('bcDb');
+        if (bcDb && bcDb.textContent.includes(tableName)) {
+          DataGrid.render({ columns: [], rows: [] }, 'gridContainer');
+          const statusRows = document.getElementById('statusRows');
+          if (statusRows) statusRows.textContent = '0 rows';
         }
-      })
-      .catch(e => Notify.error(String(e)));
+      } else {
+        Notify.error(res.error || `Failed to truncate table "${tableName}"`);
+      }
+    } catch (e) {
+      Notify.error(`Truncate failed: ${String(e)}`);
+    }
+  }
+
+  async function _actionDeleteTable(tableName, schema, dbname, node) {
+    const s = schema || 'public';
+    const db = dbname || PG.AppState.dbname || 'postgres';
+    const safeSchema = `"${s.replace(/"/g, '""')}"`;
+    const safeTable = `"${tableName.replace(/"/g, '""')}"`;
+    const sql = `DROP TABLE IF EXISTS ${safeSchema}.${safeTable} CASCADE;`;
+    try {
+      const res = await PG.apiPost('/api/execute', { sql, dbname: db });
+      if (res.status === 'ok') {
+        Notify.success(`Deleted table "${tableName}"`);
+        if (node && node.parentNode) {
+          node.remove();
+        }
+        load();
+      } else {
+        Notify.error(res.error || `Failed to delete table "${tableName}"`);
+      }
+    } catch (e) {
+      Notify.error(`Delete table failed: ${String(e)}`);
+    }
   }
 
   async function _actionTableScript(tableName, schema, dbname) {
@@ -1808,6 +1839,7 @@ const ObjectTree = (() => {
       _showCtxMenu(e.pageX, e.pageY, [
         { label: 'Reload', icon: 'bi-arrow-clockwise', fn: () => _actionRefresh(node, row) },
         { label: 'Truncate', icon: 'bi-x-circle', fn: () => _actionTruncate(nodeName, schema, dbname) },
+        { label: 'Delete Table', icon: 'bi-trash-fill', fn: () => _actionDeleteTable(nodeName, schema, dbname, node) },
         { label: 'Script', icon: 'bi-plus-circle', fn: () => _actionTableScript(nodeName, schema, dbname) },
         { label: 'Query Tool', icon: 'bi-code-square', shortcut: 'Alt+Shift+Q', fn: () => _actionQueryTool(dbname, schema) },
       ]);

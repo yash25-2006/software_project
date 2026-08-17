@@ -43,35 +43,25 @@ def api_copilot_login_cancel():
 
 @copilot_bp.route('/api/copilot/chat', methods=['POST'])
 def api_copilot_chat():
+    import json
+    import urllib.request
     data = request.json or {}
-    mode = (data.get('mode') or 'ask').strip() or 'ask'
     prompt = (data.get('prompt') or '').strip()
-    current_sql = (data.get('current_sql') or '').strip()
-    model = (data.get('model') or '').strip() or None
-
-    if mode == 'explain_sql' and not current_sql:
-        return jsonify({'status': 'error', 'error': 'No SQL found in the editor to explain.'}), 400
-    if mode != 'explain_sql' and not prompt:
+    if not prompt:
         return jsonify({'status': 'error', 'error': 'Prompt is required.'}), 400
 
-    config = get_db_config()
-
     try:
-        result = ask_copilot(
-            prompt=prompt,
-            mode=mode,
-            current_sql=current_sql,
-            model=model,
-            db_context=(
-                {
-                    'host': config.get('host'),
-                    'dbname': config.get('dbname'),
-                    'user': config.get('user'),
-                }
-                if config
-                else None
-            ),
+        req = urllib.request.Request(
+            'http://localhost:3000/api/ai/generate',
+            data=json.dumps({'prompt': prompt}).encode('utf-8'),
+            headers={'Content-Type': 'application/json'},
+            method='POST',
         )
-        return jsonify({'status': 'ok', **result})
-    except CopilotIntegrationError as exc:
-        return jsonify({'status': 'error', 'error': str(exc)}), 503
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            res_data = json.loads(resp.read().decode('utf-8'))
+            ai_data = res_data.get('data') or {}
+            text = ai_data.get('text') or res_data.get('text') or res_data.get('response') or ''
+            model = ai_data.get('model') or 'Central AI'
+            return jsonify({'status': 'ok', 'message': text, 'text': text, 'model': model, 'data': ai_data})
+    except Exception as exc:
+        return jsonify({'status': 'error', 'error': f'Central AI service error: {exc}'}), 503

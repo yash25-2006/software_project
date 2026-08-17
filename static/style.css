@@ -1698,6 +1698,29 @@ mark.tree-match {
   color: var(--accent-ok);
 }
 
+.coming-soon-badge {
+  display: inline-block;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(234, 179, 8, 0.15);
+  color: #eab308;
+  border: 1px solid rgba(234, 179, 8, 0.3);
+}
+
+.gh-card--disabled {
+  opacity: 0.55;
+}
+.gh-card--disabled button,
+.gh-card--disabled input {
+  cursor: not-allowed !important;
+  pointer-events: none !important;
+  opacity: 0.6 !important;
+}
+
 .copilot-history {
   flex: 1;
   overflow-y: auto;

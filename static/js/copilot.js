@@ -23,21 +23,54 @@ const CopilotPanel = (() => {
 
   /* ── Status ──────────────────────────────────────── */
   async function refreshStatus() {
-    const el = document.getElementById('copilotStatus');
-    if (el) el.textContent = 'Checking SDK…';
+    let isOnline = false;
+    let modelName = 'Central AI';
+
     try {
-      const data = await PG.apiGet('/api/copilot/status');
-      if (data.status !== 'ok') { if (el) el.textContent = 'Unavailable'; return; }
-      _renderLoginState(data.login || null);
-      _updateProfileCards(data);
-      if (data.available) {
-        if (el) el.textContent = `${data.model || 'Copilot'} ready${data.connected_db ? ' · ' + data.connected_db : ''}`;
-      } else {
-        if (el) el.textContent = data.reason || 'SDK not installed';
+      const res = await fetch('http://localhost:3000/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: 'ping' })
+      });
+      if (res.ok) {
+        isOnline = true;
+        try {
+          const data = await res.json();
+          if (data.data?.model || data.model) modelName = data.data?.model || data.model;
+        } catch (_) {}
       }
     } catch (_) {
-      if (el) el.textContent = 'Status unavailable';
+      try {
+        const fallbackData = await PG.apiGet('/api/copilot/status');
+        if (fallbackData.status === 'ok' && fallbackData.available) isOnline = true;
+      } catch (_) {}
     }
+
+    _updateBadges(isOnline, modelName);
+  }
+
+  function _updateBadges(online, modelName = 'Central AI') {
+    const badges = document.querySelectorAll('#copilotBadge, #ghHeroBadge');
+    badges.forEach(b => {
+      b.textContent = online ? 'ONLINE' : 'OFFLINE';
+      b.className = `copilot-badge ${online ? 'copilot-badge--online' : 'copilot-badge--offline'}`;
+    });
+
+    const availability = document.getElementById('profileAvailability');
+    if (availability) {
+      availability.textContent = online ? 'ONLINE' : 'OFFLINE';
+      availability.style.color = online ? 'var(--accent-ok)' : 'var(--text-muted)';
+    }
+
+    const modelEl = document.getElementById('profileModel');
+    if (modelEl) modelEl.textContent = online ? modelName : 'Unavailable';
+
+    const dbEl = document.getElementById('profileDatabase');
+    if (dbEl) dbEl.textContent = PG.AppState?.dbname ? PG.AppState.dbname : 'No database connected';
+
+    // Clear bottom status text from right panel completely
+    const statusLabel = document.getElementById('copilotStatus');
+    if (statusLabel) { statusLabel.textContent = ''; statusLabel.hidden = true; }
   }
 
   /* ── Chat / generate ─────────────────────────────── */
@@ -46,36 +79,86 @@ const CopilotPanel = (() => {
     const prompt   = promptEl ? promptEl.value.trim() : '';
     if (!prompt) { setNotice('Enter a prompt first.', 'error'); return; }
 
-    const currentSql = window.editor?.getValue?.()?.trim() || '';
     _setBusy(true);
     _appendHistory('user', prompt);
 
     try {
-      const data = await PG.apiPost('/api/copilot/chat', { mode: 'generate_sql', prompt, current_sql: currentSql });
-      if (data.status !== 'ok') {
-        _appendHistory('assistant', data.error || 'Copilot unavailable.', 'Error');
-        setNotice(data.error || 'Request failed', 'error', true);
+      let data = null;
+      let ok = false;
+      let errorMsg = '';
+
+      // Direct call to Central AI backend at http://localhost:3000/api/ai/generate
+      try {
+        const res = await fetch('http://localhost:3000/api/ai/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt })
+        });
+        if (res.ok) {
+          data = await res.json();
+          ok = true;
+        } else {
+          try {
+            const errJson = await res.json();
+            errorMsg = errJson.error || errJson.message || `HTTP ${res.status} ${res.statusText}`;
+          } catch (_) {
+            errorMsg = `HTTP ${res.status} ${res.statusText}`;
+          }
+        }
+      } catch (fetchErr) {
+        // Fallback to local server proxy route if CORS or direct fetch failed
+        try {
+          const fallbackData = await PG.apiPost('/api/copilot/chat', { mode: 'generate_sql', prompt });
+          if (fallbackData.status === 'ok') {
+            data = fallbackData;
+            ok = true;
+          } else {
+            errorMsg = fallbackData.error || String(fetchErr);
+          }
+        } catch (fbErr) {
+          errorMsg = String(fetchErr || fbErr);
+        }
+      }
+
+      if (!ok || !data) {
+        const errDisplay = errorMsg || 'Central AI service error.';
+        _appendHistory('assistant', errDisplay, 'Error');
+        setNotice(errDisplay, 'error', true);
         return;
       }
 
-      _lastSql     = data.sql || '';
-      _lastMessage = data.message || '';
-      _appendHistory('assistant', data.message || 'SQL generated.', data.model || 'Copilot', data.sql || '');
+      // Inspect response structure returned by http://localhost:3000/api/ai/generate
+      const text = data.data?.text || data.text || data.response || data.answer || data.message || (typeof data === 'string' ? data : JSON.stringify(data));
+      const modelName = data.data?.model || data.model || 'Central AI';
 
-      if (typeof openWorkspaceDocument === 'function') {
+      _lastMessage = text || '';
+
+      // Extract SQL if the AI output contains markdown ```sql block
+      let extractedSql = '';
+      const sqlMatch = (text || '').match(/```sql\s*([\s\S]*?)\s*```/i);
+      if (sqlMatch && sqlMatch[1]) {
+        extractedSql = sqlMatch[1].trim();
+        _lastSql = extractedSql;
+      } else {
+        _lastSql = '';
+      }
+
+      _appendHistory('assistant', text || 'Response received.', modelName, extractedSql);
+
+      if (extractedSql && typeof openWorkspaceDocument === 'function') {
         openWorkspaceDocument({
-          id: data.sql ? 'copilot.sql' : 'copilot.response',
-          title: data.sql ? 'copilot.sql' : 'copilot.response',
-          meta: data.sql ? `Review, then click "Insert SQL" to use it.` : `Copilot response`,
-          content: data.sql || data.message || '',
-          language: data.sql ? 'sql' : 'plaintext',
-          insertable: Boolean(data.sql),
-          readOnly: !data.sql,
-          iconClass: data.sql ? 'bi-stars' : 'bi-chat-square-text',
+          id: 'copilot.sql',
+          title: 'copilot.sql',
+          meta: `Review, then click "Insert SQL" to use it.`,
+          content: extractedSql,
+          language: 'sql',
+          insertable: true,
+          readOnly: false,
+          iconClass: 'bi-stars',
         });
       }
 
-      setNotice(data.sql ? 'SQL generated. Review the new tab.' : 'Response ready.', 'ok');
+      setNotice(extractedSql ? 'SQL generated. Review the new tab.' : 'Response ready.', 'ok');
       if (promptEl) promptEl.value = '';
       _syncPromptHeight();
     } catch (e) {

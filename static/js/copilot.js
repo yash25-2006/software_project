@@ -1,10 +1,3 @@
-/**
- * pgAdmin Lite – GitHub Copilot integration panel.
- *
- * Handles the Copilot chat panel, login flow, history, and SQL injection.
- * All copilot-related state lives here.
- */
-
 'use strict';
 
 const CopilotPanel = (() => {
@@ -14,6 +7,17 @@ const CopilotPanel = (() => {
   let _loginPoller = null;
   let _noticeTimer = null;
 
+  const GEMINI_STORAGE_KEY = 'nexusdb_gemini_api_key';
+  const GEMINI_MODEL       = 'gemini-3.6-flash';
+
+  function getGeminiKey() {
+    try {
+      return localStorage.getItem(GEMINI_STORAGE_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /* ── Init ────────────────────────────────────────── */
   function init() {
     _bindButtons();
@@ -21,35 +25,113 @@ const CopilotPanel = (() => {
     refreshStatus();
   }
 
-  /* ── Status ──────────────────────────────────────── */
-  async function refreshStatus() {
-    let isOnline = false;
-    let modelName = 'Central AI';
+  /* ── Gemini Key Connect ─────────────────────────── */
+  async function connectGeminiKey() {
+    const input = document.getElementById('geminiApiKeyInput');
+    const key = input ? input.value.trim() : '';
+    const statusEl = document.getElementById('geminiConfigStatus');
+    const btn = document.getElementById('geminiConnectBtn');
 
-    try {
-      const res = await fetch('https://aiintegrator-production.up.railway.app/api/ai/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: 'ping' })
-      });
-      if (res.status >= 200 && res.status < 500) {
-        isOnline = true;
-        try {
-          const data = await res.json();
-          if (data.data?.model || data.model) modelName = data.data?.model || data.model;
-        } catch (_) {}
+    if (!key) {
+      if (statusEl) {
+        statusEl.textContent = 'Please enter a valid Gemini API key.';
+        statusEl.className = 'gh-notice gh-notice--error';
+        statusEl.hidden = false;
       }
-    } catch (_) {
-      try {
-        const fallbackData = await PG.apiGet('/api/copilot/status');
-        if (fallbackData.status === 'ok' && fallbackData.available) isOnline = true;
-      } catch (_) {}
+      setNotice('Please enter a valid Gemini API key.', 'error', true);
+      _updateBadges(false, GEMINI_MODEL);
+      return;
     }
 
-    _updateBadges(isOnline, modelName);
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split spin"></i> Testing...'; }
+    if (statusEl) { statusEl.textContent = 'Testing connection to Gemini API...'; statusEl.className = 'gh-notice'; statusEl.hidden = false; }
+
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: 'Hello' }] }]
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.candidates && data.candidates.length > 0) {
+          try { localStorage.setItem(GEMINI_STORAGE_KEY, key); } catch (_) {}
+          if (statusEl) {
+            statusEl.textContent = 'Successfully connected to Gemini API!';
+            statusEl.className = 'gh-notice gh-notice--ok';
+            statusEl.hidden = false;
+          }
+          setNotice('Gemini API key saved & connected!', 'ok');
+          _updateBadges(true, GEMINI_MODEL);
+        } else {
+          throw new Error('No response candidates returned from Gemini API.');
+        }
+      } else {
+        let errText = 'Invalid Gemini API Key or connection error.';
+        try {
+          const errJson = await res.json();
+          if (errJson.error && errJson.error.message) {
+            errText = errJson.error.message;
+          }
+        } catch (_) {}
+        throw new Error(errText);
+      }
+    } catch (e) {
+      if (statusEl) {
+        statusEl.textContent = e.message || 'Gemini API connection failed.';
+        statusEl.className = 'gh-notice gh-notice--error';
+        statusEl.hidden = false;
+      }
+      setNotice(e.message || 'Gemini API connection failed.', 'error', true);
+      _updateBadges(false, GEMINI_MODEL);
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-plug-fill"></i> Connect'; }
+    }
   }
 
-  function _updateBadges(online, modelName = 'Central AI') {
+  /* ── Status ──────────────────────────────────────── */
+  async function refreshStatus() {
+    const key = getGeminiKey();
+    const input = document.getElementById('geminiApiKeyInput');
+    if (input && key && !input.value) input.value = key;
+
+    if (!key) {
+      _updateBadges(false, GEMINI_MODEL);
+      return;
+    }
+
+    let isOnline = false;
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: 'ping' }] }]
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.candidates && data.candidates.length > 0) {
+          isOnline = true;
+        }
+      }
+    } catch (_) {}
+
+    _updateBadges(isOnline, GEMINI_MODEL);
+  }
+
+  function _updateBadges(online, modelName = GEMINI_MODEL) {
     const badges = document.querySelectorAll('#copilotBadge, #ghHeroBadge');
     badges.forEach(b => {
       b.textContent = online ? 'ONLINE' : 'OFFLINE';
@@ -68,7 +150,6 @@ const CopilotPanel = (() => {
     const dbEl = document.getElementById('profileDatabase');
     if (dbEl) dbEl.textContent = PG.AppState?.dbname ? PG.AppState.dbname : 'No database connected';
 
-    // Clear bottom status text from right panel completely
     const statusLabel = document.getElementById('copilotStatus');
     if (statusLabel) { statusLabel.textContent = ''; statusLabel.hidden = true; }
   }
@@ -79,58 +160,60 @@ const CopilotPanel = (() => {
     const prompt   = promptEl ? promptEl.value.trim() : '';
     if (!prompt) { setNotice('Enter a prompt first.', 'error'); return; }
 
+    const key = getGeminiKey();
+    if (!key) {
+      setNotice('Please enter and connect your Gemini API key in the AI Assistant workspace first.', 'error', true);
+      if (typeof setWorkspacePage === 'function') setWorkspacePage('profile');
+      return;
+    }
+
     _setBusy(true);
     _appendHistory('user', prompt);
 
+    const currentSql = window.editor?.getValue?.()?.trim() || '';
+    let fullPrompt = prompt;
+    if (currentSql) {
+      fullPrompt += `\n\n[Current Editor SQL Context]:\n${currentSql}`;
+    }
+
     try {
-      let data = null;
-      let ok = false;
-      let errorMsg = '';
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: fullPrompt }] }]
+        })
+      });
 
-      // Direct call to Central AI Railway backend at https://aiintegrator-production.up.railway.app/api/ai/generate
-      try {
-        const res = await fetch('https://aiintegrator-production.up.railway.app/api/ai/generate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt })
-        });
-        data = await res.json();
-        if (res.ok && data.success !== false) {
-          ok = true;
-        } else {
-          errorMsg = data.error || data.message || `HTTP ${res.status} ${res.statusText}`;
-        }
-      } catch (fetchErr) {
-        // Fallback to local server proxy route if CORS or direct fetch failed
+      if (!res.ok) {
+        let errText = `HTTP ${res.status} ${res.statusText}`;
         try {
-          const fallbackData = await PG.apiPost('/api/copilot/chat', { mode: 'generate_sql', prompt });
-          if (fallbackData.status === 'ok' && fallbackData.success !== false) {
-            data = fallbackData;
-            ok = true;
-          } else {
-            errorMsg = fallbackData.error || String(fetchErr);
+          const errJson = await res.json();
+          if (errJson.error && errJson.error.message) {
+            errText = errJson.error.message;
           }
-        } catch (fbErr) {
-          errorMsg = String(fetchErr || fbErr);
-        }
-      }
-
-      if (!ok || !data) {
-        const errDisplay = errorMsg || 'Central AI service error.';
-        _appendHistory('assistant', errDisplay, 'Error');
-        setNotice(errDisplay, 'error', true);
+        } catch (_) {}
+        _appendHistory('assistant', errText, 'Error');
+        setNotice(errText, 'error', true);
         return;
       }
 
-      // Inspect response structure returned by http://localhost:3000/api/ai/generate
-      const text = data.data?.text || data.text || data.response || data.answer || data.message || (typeof data === 'string' ? data : JSON.stringify(data));
-      const modelName = data.data?.model || data.model || 'Central AI';
+      const data = await res.json();
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (!text) {
+        _appendHistory('assistant', 'No response generated from Gemini API.', GEMINI_MODEL);
+        setNotice('No response generated.', 'error', true);
+        return;
+      }
 
-      _lastMessage = text || '';
+      _lastMessage = text;
 
-      // Extract SQL if the AI output contains markdown ```sql block
       let extractedSql = '';
-      const sqlMatch = (text || '').match(/```sql\s*([\s\S]*?)\s*```/i);
+      const sqlMatch = text.match(/```sql\s*([\s\S]*?)\s*```/i);
       if (sqlMatch && sqlMatch[1]) {
         extractedSql = sqlMatch[1].trim();
         _lastSql = extractedSql;
@@ -138,7 +221,7 @@ const CopilotPanel = (() => {
         _lastSql = '';
       }
 
-      _appendHistory('assistant', text || 'Response received.', modelName, extractedSql);
+      _appendHistory('assistant', text, GEMINI_MODEL, extractedSql);
 
       if (extractedSql && typeof openWorkspaceDocument === 'function') {
         openWorkspaceDocument({
@@ -157,8 +240,8 @@ const CopilotPanel = (() => {
       if (promptEl) promptEl.value = '';
       _syncPromptHeight();
     } catch (e) {
-      _appendHistory('assistant', String(e), 'Error');
-      setNotice(String(e), 'error', true);
+      _appendHistory('assistant', String(e.message || e), 'Error');
+      setNotice(String(e.message || e), 'error', true);
     } finally {
       _setBusy(false);
     }
@@ -321,6 +404,19 @@ const CopilotPanel = (() => {
   /* ── Button bindings ─────────────────────────────── */
   function _bindButtons() {
     _on('copilotSendBtn', 'click', sendPrompt);
+    _on('geminiConnectBtn', 'click', connectGeminiKey);
+
+    const toggleBtn = document.getElementById('toggleGeminiKeyVisibility');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        const input = document.getElementById('geminiApiKeyInput');
+        if (!input) return;
+        const isPass = input.type === 'password';
+        input.type = isPass ? 'text' : 'password';
+        toggleBtn.innerHTML = `<i data-lucide="${isPass ? 'eye-off' : 'eye'}"></i>`;
+        if (window.lucide?.createIcons) window.lucide.createIcons();
+      });
+    }
 
     const prompt = document.getElementById('copilotPrompt');
     if (prompt) {
@@ -347,7 +443,7 @@ const CopilotPanel = (() => {
     if (el) el.addEventListener(event, fn);
   }
 
-  return { init, refreshStatus, sendPrompt, insertSqlToEditor, setNotice };
+  return { init, refreshStatus, sendPrompt, connectGeminiKey, insertSqlToEditor, setNotice };
 })();
 
 window.CopilotPanel = CopilotPanel;

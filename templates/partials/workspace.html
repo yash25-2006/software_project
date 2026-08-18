@@ -168,6 +168,31 @@
         </div>
       </div>
 
+      <!-- Gemini API Key Configuration Card -->
+      <div id="geminiConfigCard" class="gh-card">
+        <div class="gh-card-head">
+          <div class="gh-card-icon" style="color:var(--accent-blue)"><i data-lucide="key"></i></div>
+          <div style="flex:1">
+            <h2 class="gh-card-title">Gemini API Key</h2>
+            <p class="gh-card-desc">Enter your Google Gemini API key to enable direct AI features.</p>
+          </div>
+        </div>
+        <div style="margin-top:12px; display:flex; flex-direction:column; gap:10px;">
+          <div style="display:flex; gap:8px; align-items:center;">
+            <div style="position:relative; flex:1;">
+              <input id="geminiApiKeyInput" type="password" class="form-input" placeholder="Enter your Gemini API key" autocomplete="off" style="width:100%; padding-right:32px;">
+              <button id="toggleGeminiKeyVisibility" type="button" class="icon-btn" title="Toggle visibility" style="position:absolute; right:6px; top:50%; transform:translateY(-50%); font-size:12px; opacity:0.7;">
+                <i data-lucide="eye"></i>
+              </button>
+            </div>
+            <button id="geminiConnectBtn" type="button" class="btn btn-primary btn-sm" onclick="CopilotPanel.connectGeminiKey()">
+              <i data-lucide="plug"></i> Connect
+            </button>
+          </div>
+          <p id="geminiConfigStatus" class="gh-notice" hidden></p>
+        </div>
+      </div>
+
       <!-- Authentication Status Card -->
       <div class="gh-card">
         <div class="gh-card-head">

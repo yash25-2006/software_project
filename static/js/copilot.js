@@ -27,12 +27,12 @@ const CopilotPanel = (() => {
     let modelName = 'Central AI';
 
     try {
-      const res = await fetch('http://localhost:3000/api/ai/generate', {
+      const res = await fetch('https://aiintegrator-production.up.railway.app/api/ai/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: 'ping' })
       });
-      if (res.ok) {
+      if (res.status >= 200 && res.status < 500) {
         isOnline = true;
         try {
           const data = await res.json();
@@ -87,29 +87,24 @@ const CopilotPanel = (() => {
       let ok = false;
       let errorMsg = '';
 
-      // Direct call to Central AI backend at http://localhost:3000/api/ai/generate
+      // Direct call to Central AI Railway backend at https://aiintegrator-production.up.railway.app/api/ai/generate
       try {
-        const res = await fetch('http://localhost:3000/api/ai/generate', {
+        const res = await fetch('https://aiintegrator-production.up.railway.app/api/ai/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ prompt })
         });
-        if (res.ok) {
-          data = await res.json();
+        data = await res.json();
+        if (res.ok && data.success !== false) {
           ok = true;
         } else {
-          try {
-            const errJson = await res.json();
-            errorMsg = errJson.error || errJson.message || `HTTP ${res.status} ${res.statusText}`;
-          } catch (_) {
-            errorMsg = `HTTP ${res.status} ${res.statusText}`;
-          }
+          errorMsg = data.error || data.message || `HTTP ${res.status} ${res.statusText}`;
         }
       } catch (fetchErr) {
         // Fallback to local server proxy route if CORS or direct fetch failed
         try {
           const fallbackData = await PG.apiPost('/api/copilot/chat', { mode: 'generate_sql', prompt });
-          if (fallbackData.status === 'ok') {
+          if (fallbackData.status === 'ok' && fallbackData.success !== false) {
             data = fallbackData;
             ok = true;
           } else {

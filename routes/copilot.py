@@ -52,16 +52,25 @@ def api_copilot_chat():
 
     try:
         req = urllib.request.Request(
-            'http://localhost:3000/api/ai/generate',
+            'https://aiintegrator-production.up.railway.app/api/ai/generate',
             data=json.dumps({'prompt': prompt}).encode('utf-8'),
-            headers={'Content-Type': 'application/json'},
+            headers={'Content-Type': 'application/json', 'User-Agent': 'NexusDB-Studio'},
             method='POST',
         )
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            res_data = json.loads(resp.read().decode('utf-8'))
-            ai_data = res_data.get('data') or {}
-            text = ai_data.get('text') or res_data.get('text') or res_data.get('response') or ''
-            model = ai_data.get('model') or 'Central AI'
-            return jsonify({'status': 'ok', 'message': text, 'text': text, 'model': model, 'data': ai_data})
+        try:
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                res_data = json.loads(resp.read().decode('utf-8'))
+                ai_data = res_data.get('data') or {}
+                text = ai_data.get('text') or res_data.get('text') or res_data.get('response') or ''
+                model = ai_data.get('model') or 'Central AI'
+                return jsonify({'status': 'ok', 'message': text, 'text': text, 'model': model, 'data': ai_data})
+        except urllib.error.HTTPError as he:
+            err_body = he.read().decode('utf-8')
+            try:
+                err_json = json.loads(err_body)
+                err_msg = err_json.get('error') or err_json.get('message') or f'HTTP {he.code}'
+            except Exception:
+                err_msg = f'HTTP {he.code}: {he.reason}'
+            return jsonify({'status': 'error', 'error': err_msg}), he.code
     except Exception as exc:
         return jsonify({'status': 'error', 'error': f'Central AI service error: {exc}'}), 503

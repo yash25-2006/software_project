@@ -154,6 +154,29 @@ const CopilotPanel = (() => {
     if (statusLabel) { statusLabel.textContent = ''; statusLabel.hidden = true; }
   }
 
+  function _extractCleanCode(text) {
+    if (!text) return '';
+    let raw = text.trim();
+
+    // 1. Extract block from ```sql ... ``` or ``` ... ```
+    const match = raw.match(/```(?:sql|postgresql|postgres|db|code)?\s*([\s\S]*?)\s*```/i);
+    if (match && match[1]) {
+      raw = match[1].trim();
+    }
+
+    // 2. Filter out conversational headers/explanations if any remain
+    const lines = raw.split('\n');
+    const cleanedLines = lines.filter(line => {
+      const l = line.trim().toLowerCase();
+      if (l.startsWith('here is') || l.startsWith('here\'s') || l.startsWith('sql query:') || l.startsWith('note:') || l.startsWith('explanation:') || l.startsWith('key concepts') || l.startsWith('since you')) {
+        return false;
+      }
+      return true;
+    });
+
+    return cleanedLines.join('\n').trim();
+  }
+
   /* ── Chat / generate ─────────────────────────────── */
   async function sendPrompt() {
     const promptEl = document.getElementById('copilotPrompt');
@@ -175,6 +198,7 @@ const CopilotPanel = (() => {
     if (currentSql) {
       fullPrompt += `\n\n[Current Editor SQL Context]:\n${currentSql}`;
     }
+    fullPrompt += `\n\n[STRICT INSTRUCTION]: You are a SQL/code generator. Return ONLY executable SQL code. Do NOT include explanations, introductory sentences, notes, or markdown prose. Output code only.`;
 
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
@@ -203,32 +227,25 @@ const CopilotPanel = (() => {
       }
 
       const data = await res.json();
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      if (!text) {
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (!rawText) {
         _appendHistory('assistant', 'No response generated from Gemini API.', GEMINI_MODEL);
         setNotice('No response generated.', 'error', true);
         return;
       }
 
-      _lastMessage = text;
+      const cleanCode = _extractCleanCode(rawText) || rawText.trim();
+      _lastMessage = cleanCode;
+      _lastSql = cleanCode;
 
-      let extractedSql = '';
-      const sqlMatch = text.match(/```sql\s*([\s\S]*?)\s*```/i);
-      if (sqlMatch && sqlMatch[1]) {
-        extractedSql = sqlMatch[1].trim();
-        _lastSql = extractedSql;
-      } else {
-        _lastSql = '';
-      }
+      _appendHistory('assistant', cleanCode, GEMINI_MODEL, cleanCode);
 
-      _appendHistory('assistant', text, GEMINI_MODEL, extractedSql);
-
-      if (extractedSql && typeof openWorkspaceDocument === 'function') {
+      if (cleanCode && typeof openWorkspaceDocument === 'function') {
         openWorkspaceDocument({
           id: 'copilot.sql',
           title: 'copilot.sql',
           meta: `Review, then click "Insert SQL" to use it.`,
-          content: extractedSql,
+          content: cleanCode,
           language: 'sql',
           insertable: true,
           readOnly: false,
@@ -236,7 +253,7 @@ const CopilotPanel = (() => {
         });
       }
 
-      setNotice(extractedSql ? 'SQL generated. Review the new tab.' : 'Response ready.', 'ok');
+      setNotice('SQL generated and ready.', 'ok');
       if (promptEl) promptEl.value = '';
       _syncPromptHeight();
     } catch (e) {
@@ -247,13 +264,15 @@ const CopilotPanel = (() => {
     }
   }
 
-  function insertSqlToEditor() {
-    if (!_lastSql) return;
+  function insertSqlToEditor(customSql) {
+    const codeToInsert = (typeof customSql === 'string' && customSql) ? customSql : _lastSql;
+    if (!codeToInsert) return;
+    _lastSql = codeToInsert;
     const queryDoc = window.workspaceDocs?.get('query.sql');
-    if (queryDoc) { queryDoc.content = _lastSql; queryDoc.readOnly = false; }
-    if (window.editor?.setValue) window.editor.setValue(_lastSql);
+    if (queryDoc) { queryDoc.content = codeToInsert; queryDoc.readOnly = false; }
+    if (window.editor?.setValue) window.editor.setValue(codeToInsert);
     if (typeof setWorkspacePage === 'function') setWorkspacePage('sql');
-    Notify.success('Copilot SQL inserted into query.sql');
+    if (window.Notify) Notify.success('Code added to workspace query.sql');
   }
 
   /* ── Login flow ──────────────────────────────────── */
@@ -309,7 +328,7 @@ const CopilotPanel = (() => {
     if (prompt)  { prompt.readOnly  = busy; }
   }
 
-  function _appendHistory(role, text, meta = '', preview = '') {
+  function _appendHistory(role, text, meta = '', sqlCode = '') {
     const historyEl = document.getElementById('copilotHistory');
     const emptyEl   = document.getElementById('copilotHistoryEmpty');
     if (!historyEl || !text) return;
@@ -328,16 +347,24 @@ const CopilotPanel = (() => {
 
     const body = document.createElement('div');
     body.className = 'copilot-message-body';
+    body.style.fontFamily = 'var(--font-mono, monospace)';
+    body.style.whiteSpace = 'pre-wrap';
     body.textContent = text;
 
     item.appendChild(header);
     item.appendChild(body);
 
-    if (preview) {
-      const pre = document.createElement('pre');
-      pre.className = 'copilot-message-preview';
-      pre.textContent = preview.split('\n').slice(0, 6).join('\n');
-      item.appendChild(pre);
+    if (role === 'assistant' && sqlCode) {
+      const actionWrap = document.createElement('div');
+      actionWrap.style.marginTop = '8px';
+      const insertBtn = document.createElement('button');
+      insertBtn.className = 'btn btn-xs btn-primary';
+      insertBtn.innerHTML = '<i class="bi bi-arrow-left-square"></i> Add to Workspace';
+      insertBtn.onclick = () => {
+        insertSqlToEditor(sqlCode);
+      };
+      actionWrap.appendChild(insertBtn);
+      item.appendChild(actionWrap);
     }
 
     historyEl.appendChild(item);
